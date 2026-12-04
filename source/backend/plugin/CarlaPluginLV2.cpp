@@ -656,6 +656,7 @@ public:
           fInlineDisplayLastRedrawTime(0),
           fLatencyIndex(-1),
           fStrictBounds(-1),
+          fMaxRunFrames(0),
           fAtomBufferEvIn(),
           fAtomBufferUiOut(),
           fAtomBufferWorkerIn(),
@@ -3376,7 +3377,9 @@ public:
             return;
 
         // we need to pre-run the plugin so it can update its latency control-port
-        const uint32_t bufferSize = static_cast<uint32_t>(fLv2Options.nominalBufferSize);
+        uint32_t bufferSize = static_cast<uint32_t>(fLv2Options.nominalBufferSize);
+        if (fMaxRunFrames > 0 && bufferSize > fMaxRunFrames)
+            bufferSize = fMaxRunFrames;
 
         float* tmpIn[96];
         float* tmpOut[96];
@@ -3638,44 +3641,7 @@ public:
         // --------------------------------------------------------------------------------------------------------
         // Event itenerators from different APIs (input)
 
-        for (uint32_t i=0; i < fEventsIn.count; ++i)
-        {
-            if (fEventsIn.data[i].type & CARLA_EVENT_DATA_ATOM)
-            {
-                lv2_atom_buffer_reset(fEventsIn.data[i].atom, true);
-                lv2_atom_buffer_begin(&fEventsIn.iters[i].atom, fEventsIn.data[i].atom);
-            }
-            else if (fEventsIn.data[i].type & CARLA_EVENT_DATA_EVENT)
-            {
-                lv2_event_buffer_reset(fEventsIn.data[i].event, LV2_EVENT_AUDIO_STAMP, fEventsIn.data[i].event->data);
-                lv2_event_begin(&fEventsIn.iters[i].event, fEventsIn.data[i].event);
-            }
-            else if (fEventsIn.data[i].type & CARLA_EVENT_DATA_MIDI_LL)
-            {
-                fEventsIn.data[i].midi.event_count = 0;
-                fEventsIn.data[i].midi.size        = 0;
-                LV2_MIDIState& midiState(fEventsIn.iters[i].midiState);
-                midiState.midi        = &fEventsIn.data[i].midi;
-                midiState.frame_count = frames;
-                midiState.position    = 0;
-            }
-        }
-
-        for (uint32_t i=0; i < fEventsOut.count; ++i)
-        {
-            if (fEventsOut.data[i].type & CARLA_EVENT_DATA_ATOM)
-            {
-                lv2_atom_buffer_reset(fEventsOut.data[i].atom, false);
-            }
-            else if (fEventsOut.data[i].type & CARLA_EVENT_DATA_EVENT)
-            {
-                lv2_event_buffer_reset(fEventsOut.data[i].event, LV2_EVENT_AUDIO_STAMP, fEventsOut.data[i].event->data);
-            }
-            else if (fEventsOut.data[i].type & CARLA_EVENT_DATA_MIDI_LL)
-            {
-                // not needed
-            }
-        }
+        resetEventBuffers(frames, 0);
 
         // --------------------------------------------------------------------------------------------------------
         // Check if needs reset
@@ -3913,6 +3879,9 @@ public:
         // --------------------------------------------------------------------------------------------------------
         // Event Input and Processing
 
+        uint32_t lastChunkFrames = 0;
+        uint32_t lastChunkOffset = 0;
+
         if (fEventsIn.ctrl != nullptr)
         {
             // ----------------------------------------------------------------------------------------------------
@@ -4024,7 +3993,7 @@ public:
 
                 if (isSampleAccurate && eventTime > timeOffset)
                 {
-                    if (processSingle(audioIn, audioOut, cvIn, cvOut, eventTime - timeOffset, timeOffset))
+                    if (processBounded(audioIn, audioOut, cvIn, cvOut, eventTime - timeOffset, timeOffset, frames, true, lastChunkFrames, lastChunkOffset))
                     {
                         startTime  = 0;
                         timeOffset = eventTime;
@@ -4033,47 +4002,17 @@ public:
                             nextBankId = pData->midiprog.data[pData->midiprog.current].bank;
                         else
                             nextBankId = 0;
-
-                        for (uint32_t j=0; j < fEventsIn.count; ++j)
-                        {
-                            if (fEventsIn.data[j].type & CARLA_EVENT_DATA_ATOM)
-                            {
-                                lv2_atom_buffer_reset(fEventsIn.data[j].atom, true);
-                                lv2_atom_buffer_begin(&fEventsIn.iters[j].atom, fEventsIn.data[j].atom);
-                            }
-                            else if (fEventsIn.data[j].type & CARLA_EVENT_DATA_EVENT)
-                            {
-                                lv2_event_buffer_reset(fEventsIn.data[j].event, LV2_EVENT_AUDIO_STAMP, fEventsIn.data[j].event->data);
-                                lv2_event_begin(&fEventsIn.iters[j].event, fEventsIn.data[j].event);
-                            }
-                            else if (fEventsIn.data[j].type & CARLA_EVENT_DATA_MIDI_LL)
-                            {
-                                fEventsIn.data[j].midi.event_count = 0;
-                                fEventsIn.data[j].midi.size        = 0;
-                                fEventsIn.iters[j].midiState.position = eventTime;
-                            }
-                        }
-
-                        for (uint32_t j=0; j < fEventsOut.count; ++j)
-                        {
-                            if (fEventsOut.data[j].type & CARLA_EVENT_DATA_ATOM)
-                            {
-                                lv2_atom_buffer_reset(fEventsOut.data[j].atom, false);
-                            }
-                            else if (fEventsOut.data[j].type & CARLA_EVENT_DATA_EVENT)
-                            {
-                                lv2_event_buffer_reset(fEventsOut.data[j].event, LV2_EVENT_AUDIO_STAMP, fEventsOut.data[j].event->data);
-                            }
-                            else if (fEventsOut.data[j].type & CARLA_EVENT_DATA_MIDI_LL)
-                            {
-                                // not needed
-                            }
-                        }
                     }
                     else
                     {
                         startTime += timeOffset;
                     }
+                }
+                else if (! isSampleAccurate && fMaxRunFrames > 0 && eventTime >= timeOffset + fMaxRunFrames)
+                {
+                    const uint32_t advance = ((eventTime - timeOffset) / fMaxRunFrames) * fMaxRunFrames;
+                    processBounded(audioIn, audioOut, cvIn, cvOut, advance, timeOffset, frames, true, lastChunkFrames, lastChunkOffset);
+                    timeOffset += advance;
                 }
 
                 switch (event.type)
@@ -4177,7 +4116,7 @@ public:
                             midiData[1] = uint8_t(ctrlEvent.param);
                             midiData[2] = uint8_t(ctrlEvent.normalizedValue*127.0f + 0.5f);
 
-                            const uint32_t mtime(isSampleAccurate ? startTime : eventTime);
+                            const uint32_t mtime(isSampleAccurate ? startTime : (eventTime - timeOffset));
 
                             if (fEventsIn.ctrl->type & CARLA_EVENT_DATA_ATOM)
                                 lv2_atom_buffer_write(&fEventsIn.iters[fEventsIn.ctrlIndex].atom, mtime, 0, kUridMidiEvent, 3, midiData);
@@ -4209,7 +4148,7 @@ public:
                             midiData[1] = MIDI_CONTROL_BANK_SELECT;
                             midiData[2] = uint8_t(ctrlEvent.param);
 
-                            const uint32_t mtime(isSampleAccurate ? startTime : eventTime);
+                            const uint32_t mtime(isSampleAccurate ? startTime : (eventTime - timeOffset));
 
                             if (fEventsIn.ctrl->type & CARLA_EVENT_DATA_ATOM)
                                 lv2_atom_buffer_write(&fEventsIn.iters[fEventsIn.ctrlIndex].atom, mtime, 0, kUridMidiEvent, 3, midiData);
@@ -4245,7 +4184,7 @@ public:
                             midiData[0] = uint8_t(MIDI_STATUS_PROGRAM_CHANGE | (event.channel & MIDI_CHANNEL_BIT));
                             midiData[1] = uint8_t(ctrlEvent.param);
 
-                            const uint32_t mtime(isSampleAccurate ? startTime : eventTime);
+                            const uint32_t mtime(isSampleAccurate ? startTime : (eventTime - timeOffset));
 
                             if (fEventsIn.ctrl->type & CARLA_EVENT_DATA_ATOM)
                                 lv2_atom_buffer_write(&fEventsIn.iters[fEventsIn.ctrlIndex].atom, mtime, 0, kUridMidiEvent, 2, midiData);
@@ -4261,7 +4200,7 @@ public:
                     case kEngineControlEventTypeAllSoundOff:
                         if (pData->options & PLUGIN_OPTION_SEND_ALL_SOUND_OFF)
                         {
-                            const uint32_t mtime(isSampleAccurate ? startTime : eventTime);
+                            const uint32_t mtime(isSampleAccurate ? startTime : (eventTime - timeOffset));
 
                             uint8_t midiData[3];
                             midiData[0] = uint8_t(MIDI_STATUS_CONTROL_CHANGE | (event.channel & MIDI_CHANNEL_BIT));
@@ -4290,7 +4229,7 @@ public:
                             }
 #endif
 
-                            const uint32_t mtime(isSampleAccurate ? startTime : eventTime);
+                            const uint32_t mtime(isSampleAccurate ? startTime : (eventTime - timeOffset));
 
                             uint8_t midiData[3];
                             midiData[0] = uint8_t(MIDI_STATUS_CONTROL_CHANGE | (event.channel & MIDI_CHANNEL_BIT));
@@ -4334,7 +4273,7 @@ public:
                         status = MIDI_STATUS_NOTE_OFF;
 
                     const uint32_t j     = fEventsIn.ctrlIndex;
-                    const uint32_t mtime = isSampleAccurate ? startTime : eventTime;
+                    const uint32_t mtime = isSampleAccurate ? startTime : (eventTime - timeOffset);
 
                     // put back channel in data
                     uint8_t midiData2[4]; // FIXME
@@ -4369,7 +4308,7 @@ public:
             pData->postRtEvents.trySplice();
 
             if (frames > timeOffset)
-                processSingle(audioIn, audioOut, cvIn, cvOut, frames - timeOffset, timeOffset);
+                processBounded(audioIn, audioOut, cvIn, cvOut, frames - timeOffset, timeOffset, frames, false, lastChunkFrames, lastChunkOffset);
 
         } // End of Event Input and Processing
 
@@ -4378,7 +4317,7 @@ public:
 
         else
         {
-            processSingle(audioIn, audioOut, cvIn, cvOut, frames, 0);
+            processBounded(audioIn, audioOut, cvIn, cvOut, frames, 0, frames, false, lastChunkFrames, lastChunkOffset);
 
         } // End of Plugin processing (no events)
 
@@ -4445,9 +4384,61 @@ public:
         // --------------------------------------------------------------------------------------------------------
         // Events/MIDI Output
 
+        if (lastChunkFrames > 0)
+            processEventsOut(lastChunkFrames, lastChunkOffset, frames);
+
+        fFirstActive = false;
+
+        // --------------------------------------------------------------------------------------------------------
+    }
+
+    void resetEventBuffers(const uint32_t totalFrames, const uint32_t midiPos) noexcept
+    {
+        for (uint32_t i=0; i < fEventsIn.count; ++i)
+        {
+            if (fEventsIn.data[i].type & CARLA_EVENT_DATA_ATOM)
+            {
+                lv2_atom_buffer_reset(fEventsIn.data[i].atom, true);
+                lv2_atom_buffer_begin(&fEventsIn.iters[i].atom, fEventsIn.data[i].atom);
+            }
+            else if (fEventsIn.data[i].type & CARLA_EVENT_DATA_EVENT)
+            {
+                lv2_event_buffer_reset(fEventsIn.data[i].event, LV2_EVENT_AUDIO_STAMP, fEventsIn.data[i].event->data);
+                lv2_event_begin(&fEventsIn.iters[i].event, fEventsIn.data[i].event);
+            }
+            else if (fEventsIn.data[i].type & CARLA_EVENT_DATA_MIDI_LL)
+            {
+                fEventsIn.data[i].midi.event_count = 0;
+                fEventsIn.data[i].midi.size        = 0;
+                LV2_MIDIState& midiState(fEventsIn.iters[i].midiState);
+                midiState.midi        = &fEventsIn.data[i].midi;
+                midiState.frame_count = totalFrames;
+                midiState.position    = midiPos;
+            }
+        }
+
         for (uint32_t i=0; i < fEventsOut.count; ++i)
         {
-            uint32_t lastFrame = 0;
+            if (fEventsOut.data[i].type & CARLA_EVENT_DATA_ATOM)
+            {
+                lv2_atom_buffer_reset(fEventsOut.data[i].atom, false);
+            }
+            else if (fEventsOut.data[i].type & CARLA_EVENT_DATA_EVENT)
+            {
+                lv2_event_buffer_reset(fEventsOut.data[i].event, LV2_EVENT_AUDIO_STAMP, fEventsOut.data[i].event->data);
+            }
+            else if (fEventsOut.data[i].type & CARLA_EVENT_DATA_MIDI_LL)
+            {
+                // not needed
+            }
+        }
+    }
+
+    void processEventsOut(const uint32_t chunkFrames, const uint32_t chunkOffset, const uint32_t totalFrames)
+    {
+        for (uint32_t i=0; i < fEventsOut.count; ++i)
+        {
+            uint32_t lastFrame = chunkOffset;
             Lv2EventData& evData(fEventsOut.data[i]);
 
             if (evData.type & CARLA_EVENT_DATA_ATOM)
@@ -4473,12 +4464,17 @@ public:
                             CARLA_SAFE_ASSERT_CONTINUE(ev->time.frames >= 0);
                             CARLA_SAFE_ASSERT_CONTINUE(ev->body.size < 0xFF);
 
-                            uint32_t currentFrame = static_cast<uint32_t>(ev->time.frames);
+                            uint32_t relFrame = static_cast<uint32_t>(ev->time.frames);
+                            if (relFrame >= chunkFrames)
+                                relFrame = chunkFrames - 1;
+
+                            uint32_t currentFrame = chunkOffset + relFrame;
                             if (currentFrame < lastFrame)
                                 currentFrame = lastFrame;
-                            else if (currentFrame >= frames)
-                                currentFrame = frames - 1;
+                            else if (currentFrame >= totalFrames)
+                                currentFrame = totalFrames - 1;
 
+                            lastFrame = currentFrame;
                             evData.port->writeMidiEvent(currentFrame, static_cast<uint8_t>(ev->body.size), data);
                         }
                     }
@@ -4506,15 +4502,20 @@ public:
                     if (ev == nullptr || data == nullptr)
                         break;
 
-                    uint32_t currentFrame = ev->frames;
+                    uint32_t relFrame = ev->frames;
+                    if (relFrame >= chunkFrames)
+                        relFrame = chunkFrames - 1;
+
+                    uint32_t currentFrame = chunkOffset + relFrame;
                     if (currentFrame < lastFrame)
                         currentFrame = lastFrame;
-                    else if (currentFrame >= frames)
-                        currentFrame = frames - 1;
+                    else if (currentFrame >= totalFrames)
+                        currentFrame = totalFrames - 1;
 
                     if (ev->type == kUridMidiEvent)
                     {
                         CARLA_SAFE_ASSERT_CONTINUE(ev->size < 0xFF);
+                        lastFrame = currentFrame;
                         evData.port->writeMidiEvent(currentFrame, static_cast<uint8_t>(ev->size), data);
                     }
 
@@ -4523,7 +4524,7 @@ public:
             }
             else if ((evData.type & CARLA_EVENT_DATA_MIDI_LL) != 0 && evData.port != nullptr)
             {
-                LV2_MIDIState state = { &evData.midi, frames, 0 };
+                LV2_MIDIState state = { &evData.midi, chunkFrames, 0 };
 
                 uint32_t eventSize;
                 double   eventTime;
@@ -4542,15 +4543,78 @@ public:
                     CARLA_SAFE_ASSERT_CONTINUE(eventSize < 0xFF);
                     CARLA_SAFE_ASSERT_CONTINUE(eventTime >= 0.0);
 
-                    evData.port->writeMidiEvent(static_cast<uint32_t>(eventTime), static_cast<uint8_t>(eventSize), eventData);
+                    uint32_t relFrame = static_cast<uint32_t>(eventTime);
+                    if (relFrame >= chunkFrames)
+                        relFrame = chunkFrames - 1;
+
+                    uint32_t currentFrame = chunkOffset + relFrame;
+                    if (currentFrame >= totalFrames)
+                        currentFrame = totalFrames - 1;
+
+                    evData.port->writeMidiEvent(currentFrame, static_cast<uint8_t>(eventSize), eventData);
                     lv2midi_step(&state);
                 }
             }
         }
+    }
 
-        fFirstActive = false;
+    bool processBounded(const float* const* const audioIn, float** const audioOut,
+                        const float* const* const cvIn, float** const cvOut,
+                        const uint32_t count, const uint32_t offset,
+                        const uint32_t totalFrames, const bool flushAll,
+                        uint32_t& lastChunkFrames, uint32_t& lastChunkOffset)
+    {
+        CARLA_SAFE_ASSERT_RETURN(count > 0, false);
 
-        // --------------------------------------------------------------------------------------------------------
+        const uint32_t maxFrames = fMaxRunFrames > 0 ? fMaxRunFrames : count;
+        uint32_t done = 0;
+
+        while (done < count)
+        {
+            const uint32_t chunk = std::min(maxFrames, count - done);
+            const uint32_t chunkOffset = offset + done;
+
+            if (! processSingle(audioIn, audioOut, cvIn, cvOut, chunk, chunkOffset))
+            {
+                const uint32_t remStart = chunkOffset + chunk;
+                const uint32_t remEnd   = offset + count;
+
+                for (uint32_t i=0; i < pData->audioOut.count; ++i)
+                    for (uint32_t k=remStart; k < remEnd; ++k)
+                        audioOut[i][k] = 0.0f;
+
+                for (uint32_t i=0; i < pData->cvOut.count; ++i)
+                    for (uint32_t k=remStart; k < remEnd; ++k)
+                        cvOut[i][k] = 0.0f;
+
+                return false;
+            }
+
+            done += chunk;
+
+            if (flushAll || done < count)
+            {
+                if (fExt.worker != nullptr && fExt.worker->end_run != nullptr)
+                {
+                    fExt.worker->end_run(fHandle);
+
+                    if (fHandle2 != nullptr)
+                        fExt.worker->end_run(fHandle2);
+                }
+
+                processEventsOut(chunk, chunkOffset, totalFrames);
+                resetEventBuffers(totalFrames, offset + done);
+                lastChunkFrames = 0;
+                lastChunkOffset = 0;
+            }
+            else
+            {
+                lastChunkFrames = chunk;
+                lastChunkOffset = chunkOffset;
+            }
+        }
+
+        return true;
     }
 
     bool processSingle(const float* const* const audioIn, float** const audioOut,
@@ -4730,13 +4794,12 @@ public:
 
         if (pData->latency.frames != 0 && pData->latency.buffers != nullptr)
         {
-            CARLA_SAFE_ASSERT(timeOffset == 0);
             const uint32_t latframes = pData->latency.frames;
 
             if (latframes <= frames)
             {
                 for (uint32_t i=0; i < pData->audioIn.count; ++i)
-                    carla_copyFloats(pData->latency.buffers[i], audioIn[i]+(frames-latframes), latframes);
+                    carla_copyFloats(pData->latency.buffers[i], audioIn[i]+timeOffset+(frames-latframes), latframes);
             }
             else
             {
@@ -4750,7 +4813,7 @@ public:
 
                     // put current input at the end
                     for (uint32_t j=0; k < latframes; ++j, ++k)
-                        pData->latency.buffers[i][k] = audioIn[i][j];
+                        pData->latency.buffers[i][k] = audioIn[i][timeOffset+j];
                 }
             }
         }
@@ -4859,6 +4922,9 @@ public:
 
         if (fLv2Options.maxBufferSize != newBufferSizeInt || (fLv2Options.minBufferSize != 1 && fLv2Options.minBufferSize != newBufferSizeInt))
         {
+            const int prevMaxBufferSize = fLv2Options.maxBufferSize;
+            const int prevMinBufferSize = fLv2Options.minBufferSize;
+
             fLv2Options.maxBufferSize = fLv2Options.nominalBufferSize = newBufferSizeInt;
 
             if (fLv2Options.minBufferSize != 1)
@@ -4866,16 +4932,42 @@ public:
 
             if (fExt.options != nullptr && fExt.options->set != nullptr)
             {
-                LV2_Options_Option options[4];
-                carla_zeroStructs(options, 4);
+                LV2_Options_Option boundOptions[3];
+                carla_zeroStructs(boundOptions, 3);
 
-                carla_copyStruct(options[0], fLv2Options.opts[CarlaPluginLV2Options::MaxBlockLenth]);
-                carla_copyStruct(options[1], fLv2Options.opts[CarlaPluginLV2Options::NominalBlockLenth]);
+                carla_copyStruct(boundOptions[0], fLv2Options.opts[CarlaPluginLV2Options::MaxBlockLenth]);
 
                 if (fLv2Options.minBufferSize != 1)
-                    carla_copyStruct(options[2], fLv2Options.opts[CarlaPluginLV2Options::MinBlockLenth]);
+                    carla_copyStruct(boundOptions[1], fLv2Options.opts[CarlaPluginLV2Options::MinBlockLenth]);
 
-                fExt.options->set(fHandle, options);
+                uint32_t status = fExt.options->set(fHandle, boundOptions);
+                if (fHandle2 != nullptr)
+                    status |= fExt.options->set(fHandle2, boundOptions);
+
+                if (status == LV2_OPTIONS_SUCCESS)
+                {
+                    fMaxRunFrames = newBufferSize;
+                }
+                else
+                {
+                    fLv2Options.maxBufferSize = prevMaxBufferSize;
+                    fLv2Options.minBufferSize = prevMinBufferSize;
+                }
+
+                LV2_Options_Option nominalOption[2];
+                carla_zeroStructs(nominalOption, 2);
+                carla_copyStruct(nominalOption[0], fLv2Options.opts[CarlaPluginLV2Options::NominalBlockLenth]);
+
+                fExt.options->set(fHandle, nominalOption);
+                if (fHandle2 != nullptr)
+                    fExt.options->set(fHandle2, nominalOption);
+            }
+            else
+            {
+                // Plugin does not implement LV2_Options_Interface; keep its negotiated
+                // maxBlockLength so process() splits run() calls to <= fMaxRunFrames.
+                fLv2Options.maxBufferSize = prevMaxBufferSize;
+                fLv2Options.minBufferSize = prevMinBufferSize;
             }
         }
 
@@ -6764,6 +6856,7 @@ public:
         fLv2Options.minBufferSize     = fNeedsFixedBuffers ? bufferSize : 1;
         fLv2Options.maxBufferSize     = bufferSize;
         fLv2Options.nominalBufferSize = bufferSize;
+        fMaxRunFrames                 = static_cast<uint32_t>(bufferSize);
         fLv2Options.sampleRate        = static_cast<float>(pData->engine->getSampleRate());
         fLv2Options.transientWinId    = static_cast<int64_t>(opts.frontendWinId);
 
@@ -7585,6 +7678,7 @@ private:
     int64_t fInlineDisplayLastRedrawTime;
     int32_t fLatencyIndex; // -1 if invalid
     int     fStrictBounds; // -1 unsupported, 0 optional, 1 required
+    uint32_t fMaxRunFrames; // max block length negotiated with plugin
 
     Lv2AtomRingBuffer fAtomBufferEvIn;
     Lv2AtomRingBuffer fAtomBufferUiOut;
