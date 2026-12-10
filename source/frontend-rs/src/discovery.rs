@@ -31,27 +31,33 @@ impl PluginDatabase {
         cache_home.join("franca").join("plugins.json")
     }
 
+    pub fn migrate_cached_entries(&mut self) -> bool {
+        let mut migrated = false;
+        for p in &mut self.plugins {
+            if p.ptype == PLUGIN_LV2 {
+                let (norm_file, norm_uri) =
+                    crate::ffi::utils::normalize_lv2_bundle_and_uri(&p.filename, &p.label);
+                if norm_file != p.filename || norm_uri != p.label {
+                    p.filename = norm_file;
+                    p.label = norm_uri;
+                    migrated = true;
+                }
+            } else if p.ptype == PLUGIN_SFZ && p.filename.is_empty() && !p.label.is_empty() {
+                p.filename = std::mem::replace(&mut p.label, p.name.clone());
+                migrated = true;
+            }
+        }
+        if migrated {
+            self.sort_and_dedup();
+        }
+        migrated
+    }
+
     pub fn load() -> Self {
         let path = Self::cache_path();
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(mut db) = serde_json::from_str::<PluginDatabase>(&raw) {
-                let mut migrated = false;
-                for p in &mut db.plugins {
-                    if p.ptype == PLUGIN_LV2 {
-                        let (norm_file, norm_uri) =
-                            crate::ffi::utils::normalize_lv2_bundle_and_uri(&p.filename, &p.label);
-                        if norm_file != p.filename || norm_uri != p.label {
-                            p.filename = norm_file;
-                            p.label = norm_uri;
-                            migrated = true;
-                        }
-                    } else if p.ptype == PLUGIN_SFZ && p.filename.is_empty() && !p.label.is_empty() {
-                        p.filename = std::mem::replace(&mut p.label, p.name.clone());
-                        migrated = true;
-                    }
-                }
-                if migrated {
-                    db.sort_and_dedup();
+                if db.migrate_cached_entries() {
                     let _ = db.save();
                 }
                 return db;
@@ -451,5 +457,67 @@ impl DiscoveryRunner {
         }
         db.sort_and_dedup();
         let _ = db.save();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrate_cached_entries_unpacks_legacy_lv2_and_sfz() {
+        // Regression for b2d14799b: cached LV2 '<bundle>/<uri>' and SFZ path packed in label
+        let mut db = PluginDatabase::default();
+        db.plugins.push(DiscoveredPlugin {
+            build: BINARY_NATIVE,
+            ptype: PLUGIN_LV2,
+            hints: 0,
+            category: 0,
+            filename: String::new(),
+            name: "Denoiser".into(),
+            label: "denoiser.lv2/https://example.org/denoiser".into(),
+            maker: "Test".into(),
+            unique_id: 1,
+            audio_ins: 2,
+            audio_outs: 2,
+            cv_ins: 0,
+            cv_outs: 0,
+            midi_ins: 0,
+            midi_outs: 0,
+            parameter_ins: 4,
+            parameter_outs: 0,
+        });
+        db.plugins.push(DiscoveredPlugin {
+            build: BINARY_NATIVE,
+            ptype: PLUGIN_SFZ,
+            hints: 0,
+            category: 0,
+            filename: String::new(),
+            name: "Grand Piano".into(),
+            label: "/sounds/piano.sfz".into(),
+            maker: "Test".into(),
+            unique_id: 2,
+            audio_ins: 0,
+            audio_outs: 2,
+            cv_ins: 0,
+            cv_outs: 0,
+            midi_ins: 1,
+            midi_outs: 0,
+            parameter_ins: 0,
+            parameter_outs: 0,
+        });
+
+        assert!(db.migrate_cached_entries());
+
+        let lv2 = db.plugins.iter().find(|p| p.ptype == PLUGIN_LV2).unwrap();
+        assert_eq!(lv2.filename, "denoiser.lv2");
+        assert_eq!(lv2.label, "https://example.org/denoiser");
+
+        let sfz = db.plugins.iter().find(|p| p.ptype == PLUGIN_SFZ).unwrap();
+        assert_eq!(sfz.filename, "/sounds/piano.sfz");
+        assert_eq!(sfz.label, "Grand Piano");
+
+        // Second migration pass is a clean no-op
+        assert!(!db.migrate_cached_entries());
     }
 }

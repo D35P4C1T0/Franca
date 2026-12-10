@@ -13,6 +13,7 @@ Validates:
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -127,6 +128,451 @@ class UiLayoutRegressionContractTests(unittest.TestCase):
         self.assertIn("file_save_and_check()", dlg_qml, "Save & Quit must verify save succeeded before exit")
         self.assertIn("id: recoveryDialog", dlg_qml, "Missing startup autosave recovery dialog")
         self.assertIn("recover_autosave()", dlg_qml, "Missing recover_autosave action")
+
+    def test_plugin_edit_window_inplace_model_and_layout_guards(self):
+        pe_qml = (QML_DIR / "PluginEditWindow.qml").read_text(encoding="utf-8")
+        self.assertIn("ListModel {", pe_qml, "Parameter ListView must use ListModel so refreshes do not destroy slider delegates")
+        self.assertIn("paramModel.setProperty(", pe_qml, "Parameter updates must mutate ListModel rows in-place")
+        self.assertIn("when: !paramSlider.pressed", pe_qml, "Parameter sliders must pause value binding while pressed")
+        self.assertIn("restoreMode: Binding.RestoreNone", pe_qml, "Slider bindings must use RestoreNone so press does not reset value")
+        self.assertIn('qsTr("Info && Options")', pe_qml, "TabButton ampersand must be escaped so '&' renders")
+        self.assertIn("elide: Text.ElideRight", pe_qml, "Value readout must elide instead of overflowing onto sliders")
+
+    def test_status_bar_combos_drop_area_and_shutdown_timer(self):
+        main_qml = (QML_DIR / "Main.qml").read_text(encoding="utf-8")
+        # 0c0ae3785: guard empty status bar buffer/sample-rate combos
+        self.assertIn("sizesList.length > 0", main_qml, "Buffer combo must hide when sizesList is empty")
+        self.assertIn("ratesList.length > 0", main_qml, "Sample-rate combo must hide when ratesList is empty")
+        # f7d887de4: top-level external file DropArea overlay
+        self.assertIn("DropArea {", main_qml, "Missing file DropArea in Main.qml")
+        self.assertIn("load_file_url(", main_qml, "DropArea must dispatch dropped URLs to load_file_url")
+        # ce4358407: stop pollTimer before shutdown_clean
+        self.assertIn("pollTimer.stop()", main_qml, "onClosing must stop pollTimer before shutdown_clean")
+        self.assertLess(
+            main_qml.index("pollTimer.stop()"),
+            main_qml.index("ctrl.shutdown_clean()"),
+            "pollTimer.stop() must happen before ctrl.shutdown_clean()",
+        )
+
+    def test_rack_drag_reorder_and_standalone_plugin_id_move(self):
+        rack_qml = (QML_DIR / "RackView.qml").read_text(encoding="utf-8")
+        # f7d887de4: prevent Flickable from stealing drag-to-reorder
+        self.assertIn("interactive: root.dragSourceIdx < 0", rack_qml)
+        self.assertIn("preventStealing: true", rack_qml)
+        # 692466fa9: move_plugin must pass real plugin_id (not visual rack index)
+        self.assertIn("root.rackItems[dst].plugin_id", rack_qml)
+        self.assertIn("root.rackItems[ctxMenu.targetIdx - 1].plugin_id", rack_qml)
+        self.assertIn("root.rackItems[ctxMenu.targetIdx + 1].plugin_id", rack_qml)
+
+    def test_patchbay_scaled_scene_minimap_and_peak_meter_optimization(self):
+        pb_qml = (QML_DIR / "PatchbayView.qml").read_text(encoding="utf-8")
+        # d0e33a2f0: render nodes in scaled scene coordinates with text fit guard
+        self.assertIn("ctx.scale(", pb_qml, "PatchbayView must render under ctx.scale(zoom, zoom)")
+        self.assertIn("measureText(", pb_qml, "PatchbayView must guard labels with measureText")
+
+        mm_qml = (QML_DIR / "Minimap.qml").read_text(encoding="utf-8")
+        # 692466fa9: minimap drag must prevent stealing
+        self.assertIn("preventStealing: true", mm_qml, "Minimap MouseArea must set preventStealing: true")
+
+        pm_qml = (QML_DIR / "PeakMeter.qml").read_text(encoding="utf-8")
+        # 628ee2ec0: PeakMeter uses Rectangle bars, not expensive per-frame Canvas repaints
+        self.assertNotIn("Canvas {", pm_qml, "PeakMeter should use Rectangle bars instead of Canvas")
+
+
+class BackendSafetyContractTests(unittest.TestCase):
+    """Source-level regression guards for OS/plugin-specific C++ backend fixes."""
+
+    def test_vst3_main_thread_idle_and_silens_rtld_nodelete(self):
+        vst3 = (REPO_ROOT / "source" / "backend" / "plugin" / "CarlaPluginVST3.cpp").read_text(encoding="utf-8")
+        # 3cec97d82: VST3 idle callbacks must run on main thread
+        self.assertIn("PLUGIN_NEEDS_MAIN_THREAD_IDLE", vst3)
+        # 9c6615837: keep Silens ONNX Runtime loaded during shutdown
+        self.assertIn('"Silens.vst3"', vst3)
+        self.assertIn("RTLD_NODELETE", vst3)
+
+    def test_x11_non_fatal_error_handler_for_embedded_uis(self):
+        ui_cpp = (REPO_ROOT / "source" / "utils" / "CarlaPluginUI.cpp").read_text(encoding="utf-8")
+        # f6b06a014: non-fatal X11 error handler prevents embedded plugin UI X errors from aborting host
+        self.assertIn("nonFatalX11ErrorHandler", ui_cpp)
+        self.assertIn("ensureNonFatalX11ErrorHandler()", ui_cpp)
+
+    def test_plugin_bridge_uses_underscore_exit_in_bridge_mode(self):
+        bridge_cpp = (REPO_ROOT / "source" / "bridges-plugin" / "CarlaBridgePlugin.cpp").read_text(encoding="utf-8")
+        # d90e11ed4: bypass static destructors on bridge process exit
+        self.assertIn("::_exit(ret);", bridge_cpp)
+
+
+class QmlRuntimeRegressionTests(unittest.TestCase):
+    """Live headless Qt6/QML offscreen regression tests for UI interaction & layout bugs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.qml_bin = (
+            shutil.which("qml6")
+            or ("/usr/lib/qt6/bin/qml" if os.path.exists("/usr/lib/qt6/bin/qml") else None)
+            or ("/usr/lib/x86_64-linux-gnu/qt6/bin/qml" if os.path.exists("/usr/lib/x86_64-linux-gnu/qt6/bin/qml") else None)
+        )
+
+    def _run_qml(self, qml_source: str):
+        if not self.qml_bin:
+            self.skipTest("qml6 runtime not available")
+        with tempfile.TemporaryDirectory(prefix="franca-qml-test-") as tmp:
+            script = Path(tmp) / "test.qml"
+            script.write_text(qml_source, encoding="utf-8")
+            env = os.environ.copy()
+            env["QT_QPA_PLATFORM"] = "offscreen"
+            env.setdefault("QT_QUICK_CONTROLS_STYLE", "Fusion")
+            proc = subprocess.run(
+                [self.qml_bin, str(script)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=20,
+            )
+            combined = proc.stdout + "\n" + proc.stderr
+            self.assertEqual(proc.returncode, 0, f"qml6 exited {proc.returncode}:\n{combined}")
+            self.assertNotIn("FAIL:", combined, combined)
+            self.assertIn("ALL_CHECKS_PASSED", combined, combined)
+
+    def test_plugin_edit_slider_drag_and_layout(self):
+        """Regression for parameter sliders losing drag on value change/250ms refresh + row/header layout."""
+        qml_uri = QML_DIR.as_uri()
+        self._run_qml(f'''
+import QtQuick
+import QtQuick.Controls as Controls
+import "{qml_uri}" as FrancaQml
+
+Item {{
+    QtObject {{
+        id: mockCtrl
+        property bool engine_running: true
+        property int plugin_edit_revision: 0
+        property string rack_json: "[]"
+        property real mixVal: 92.0
+        property real inGainVal: 0.0
+        property real latencyVal: 1.0
+        property real modelVal: 0.0
+        property real dryWetVal: 1.0
+        property int setCalls: 0
+
+        function get_plugin_edit_json(pid) {{
+            var latText = latencyVal < 0.5 ? "20 ms (Low)" : (latencyVal < 1.5 ? "40 ms (Balanced)" : "80 ms (Quality)");
+            var modText = modelVal < 0.5 ? "dpdfnet_baseline_bt_fp32" : "dpdfnet_lite_fp16";
+            return JSON.stringify({{
+                plugin_id: pid, name: "FastDPDFNet Denoiser", format: "LV2",
+                active: true, can_drywet: true, can_volume: true, can_balance: true, can_panning: false,
+                drywet: dryWetVal, volume: 1.0, balance_left: -1.0, balance_right: 1.0, panning: 0.0,
+                ctrl_channel: -1, options: [{{ bit: 1, label: "Use fixed buffers", enabled: true }}],
+                programs: ["000 - Default"], current_program: 0,
+                midi_programs: [], current_midi_program: -1, active_notes: [],
+                params: [
+                    {{ index: 0, name: "Mix", unit: "%", comment: "", group_name: "Parameters",
+                       is_output: false, is_read_only: false, is_boolean: false, is_integer: false,
+                       is_logarithmic: false, is_automatable: true,
+                       value: mixVal, def: 100.0, min: 0.0, max: 100.0, custom_text: mixVal.toFixed(1),
+                       midi_channel: 0, mapped_control_index: -1, mapped_minimum: 0.0, mapped_maximum: 100.0, scale_points: [] }},
+                    {{ index: 1, name: "Input Gain", unit: "dB", comment: "", group_name: "Parameters",
+                       is_output: false, is_read_only: false, is_boolean: false, is_integer: false,
+                       is_logarithmic: false, is_automatable: true,
+                       value: inGainVal, def: 0.0, min: -24.0, max: 24.0, custom_text: "+0.0",
+                       midi_channel: 0, mapped_control_index: -1, mapped_minimum: -24.0, mapped_maximum: 24.0, scale_points: [] }},
+                    {{ index: 2, name: "Chunk Latency", unit: "", comment: "", group_name: "Parameters",
+                       is_output: false, is_read_only: false, is_boolean: false, is_integer: true,
+                       is_logarithmic: false, is_automatable: true,
+                       value: latencyVal, def: 1.0, min: 0.0, max: 2.0, custom_text: latText,
+                       midi_channel: 0, mapped_control_index: -1, mapped_minimum: 0.0, mapped_maximum: 2.0, scale_points: [] }},
+                    {{ index: 3, name: "Model", unit: "", comment: "", group_name: "Parameters",
+                       is_output: false, is_read_only: false, is_boolean: true, is_integer: false,
+                       is_logarithmic: false, is_automatable: true,
+                       value: modelVal, def: 0.0, min: 0.0, max: 1.0, custom_text: modText,
+                       midi_channel: 0, mapped_control_index: -1, mapped_minimum: 0.0, mapped_maximum: 1.0, scale_points: [] }}
+                ]
+            }});
+        }}
+        function set_param_value(pid, idx, val) {{
+            setCalls++;
+            if (idx === 0) mixVal = val;
+            else if (idx === 1) inGainVal = val;
+            else if (idx === 2) latencyVal = val;
+            else if (idx === 3) modelVal = val;
+            plugin_edit_revision++;
+        }}
+        function set_internal_param(pid, idx, val) {{ if (idx === -3) dryWetVal = val; plugin_edit_revision++; }}
+        function set_plugin_active(pid, a) {{ plugin_edit_revision++; }}
+        function reset_parameters(pid) {{ mixVal = 100.0; inGainVal = 0.0; dryWetVal = 1.0; plugin_edit_revision++; }}
+        function randomize_parameters(pid) {{}}
+        function load_plugin_state(pid) {{}}
+        function save_plugin_state(pid) {{}}
+        function set_ctrl_channel(pid, ch) {{}}
+        function set_plugin_option(pid, bit, en) {{}}
+        function reload_plugin_all(pid) {{}}
+        function set_program(pid, idx) {{}}
+        function set_midi_program(pid, idx) {{}}
+        function send_midi_note(pid, ch, n, v) {{}}
+        function set_param_mapped_control(pid, idx, cc) {{}}
+        function set_param_midi_channel(pid, idx, ch) {{}}
+        function set_param_mapped_range(pid, idx, mn, mx) {{}}
+    }}
+
+    FrancaQml.PluginEditWindow {{ id: editWin; controller: mockCtrl }}
+
+    function findChild(item, pred) {{
+        if (!item) return null;
+        if (pred(item)) return item;
+        var kids = item.children || [];
+        for (var i = 0; i < kids.length; i++) {{
+            var r = findChild(kids[i], pred);
+            if (r) return r;
+        }}
+        return null;
+    }}
+    function findDirect(row, pred) {{
+        for (var c = 0; c < row.children.length; c++) {{
+            if (pred(row.children[c])) return row.children[c];
+        }}
+        return null;
+    }}
+
+    Timer {{
+        interval: 80; running: true; repeat: false
+        onTriggered: {{ editWin.openForPlugin(0); checkTimer.start(); }}
+    }}
+    Timer {{
+        id: checkTimer; interval: 80; repeat: false
+        onTriggered: {{
+            var lv = findChild(editWin.contentItem, function(it) {{ return it.toString().indexOf("ListView") >= 0; }});
+            if (!lv) {{ console.log("FAIL: missing ListView"); Qt.quit(); return; }}
+            var row0 = lv.itemAtIndex(0), row1 = lv.itemAtIndex(1), row2 = lv.itemAtIndex(2), row3 = lv.itemAtIndex(3);
+            if (!row0 || !row1 || !row2 || !row3) {{ console.log("FAIL: missing rows"); Qt.quit(); return; }}
+
+            var s0 = findDirect(row0, function(it) {{ return it.toString().indexOf("Slider") >= 0; }});
+            var s1 = findDirect(row1, function(it) {{ return it.toString().indexOf("Slider") >= 0; }});
+            var s2 = findDirect(row2, function(it) {{ return it.toString().indexOf("Slider") >= 0; }});
+            if (Math.abs(s0.value - 92.0) > 0.01 || Math.abs(s1.value - 0.0) > 0.01 || Math.abs(s2.value - 1.0) > 0.01) {{
+                console.log("FAIL: initial slider values wrong"); Qt.quit(); return;
+            }}
+
+            // Drag parameter slider across value changes AND periodic refreshes
+            s0.pressed = true;
+            var steps = [80.0, 60.0, 40.0, 20.0, 5.0];
+            for (var i = 0; i < steps.length; i++) {{
+                s0.value = steps[i];
+                s0.moved();
+                editWin.refreshData();
+                if (lv.itemAtIndex(0) !== row0) {{ console.log("FAIL: delegate destroyed during drag"); Qt.quit(); return; }}
+                if (!s0.pressed) {{ console.log("FAIL: slider lost pressed during drag"); Qt.quit(); return; }}
+            }}
+            s0.pressed = false;
+            if (Math.abs(mockCtrl.mixVal - 5.0) > 0.01 || mockCtrl.setCalls !== 5) {{
+                console.log("FAIL: backend did not receive drag updates"); Qt.quit(); return;
+            }}
+
+            // External Reset after drag must still update the slider
+            mockCtrl.reset_parameters(0);
+            if (Math.abs(s0.value - 100.0) > 0.01) {{ console.log("FAIL: binding broken after drag"); Qt.quit(); return; }}
+
+            // Verify readout non-overlap and boolean row alignment
+            var valLbl2 = findDirect(row2, function(it) {{ return it.text === "40 ms (Balanced)"; }});
+            var valLbl3 = findDirect(row3, function(it) {{ return it.text === "dpdfnet_baseline_bt_fp32"; }});
+            var chk3 = findDirect(row3, function(it) {{ return it.toString().indexOf("CheckBox") >= 0; }});
+            if (!valLbl2 || !valLbl3 || !chk3) {{ console.log("FAIL: missing row controls"); Qt.quit(); return; }}
+            if (s2.x + s2.width > valLbl2.x || valLbl2.truncated) {{ console.log("FAIL: Chunk Latency readout overlap/truncated"); Qt.quit(); return; }}
+            if (Math.abs(chk3.x - s2.x) > 2 || Math.abs(valLbl3.x - valLbl2.x) > 2 || chk3.x + chk3.width > valLbl3.x) {{
+                console.log("FAIL: boolean row misaligned or overlapped"); Qt.quit(); return;
+            }}
+
+            // Verify header Save button is not clipped
+            var saveBtn = findChild(editWin.header, function(it) {{ return it.text && it.text.indexOf("Save") >= 0; }});
+            if (!saveBtn || saveBtn.mapToItem(editWin.header, saveBtn.width, 0).x > editWin.header.width + 1) {{
+                console.log("FAIL: Save button clipped off header"); Qt.quit(); return;
+            }}
+
+            console.log("ALL_CHECKS_PASSED");
+            Qt.quit();
+        }}
+    }}
+}}
+''')
+
+    def test_add_plugin_dialog_refresh_layout_and_scroll_preservation(self):
+        """Regressions for c47598ec2 (rescan checkbox vs footer) and 692466fa9 (preserve scroll on favorite/discovery)."""
+        qml_uri = QML_DIR.as_uri()
+        self._run_qml(f'''
+import QtQuick
+import QtQuick.Controls as Controls
+import "{qml_uri}" as FrancaQml
+
+Item {{
+    QtObject {{
+        id: mockCtrl
+        property int discovery_revision: 0
+        property bool engine_running: true
+        property string categories_json: "[]"
+        property string favKey: ""
+        function query_plugins_json(search, favs, cat, fmask, tmask, scol, sasc) {{
+            var items = [];
+            for (var i = 0; i < 40; i++) {{
+                items.push({{
+                    key: "k" + i, name: "Plugin " + i, format: "LV2", category: "EQ", category_label: "EQ",
+                    category_color: "#38BDF8", maker: "Maker", io_text: "2 in / 2 out",
+                    favorite: (favKey === "k" + i), filename: "/tmp/p" + i, label: "uri:" + i,
+                    audio_ins: 2, audio_outs: 2, midi_ins: 0, midi_outs: 0, ptype: 3, build: 1
+                }});
+            }}
+            return JSON.stringify({{ items: items, total: 40, scanning: false, progress: 1.0, status: "" }});
+        }}
+        function toggle_favorite(k) {{ favKey = k; }}
+        function add_plugin_by_key_at(k, rep, bm, hp, sx, sy) {{}}
+        function start_discovery(mask, checkInv) {{}}
+        function skip_discovery() {{}}
+        function cancel_discovery() {{}}
+    }}
+
+    FrancaQml.AddPluginDialog {{ id: dlg; controller: mockCtrl }}
+
+    function findChild(item, pred) {{
+        if (!item) return null;
+        if (pred(item)) return item;
+        var kids = item.children || [];
+        for (var i = 0; i < kids.length; i++) {{
+            var r = findChild(kids[i], pred);
+            if (r) return r;
+        }}
+        return null;
+    }}
+
+    Timer {{
+        interval: 80; running: true; repeat: false
+        onTriggered: {{ dlg.openForAdd(); step2.start(); }}
+    }}
+    Timer {{
+        id: step2; interval: 100; repeat: false
+        onTriggered: {{
+            // 1. Scroll preservation (692466fa9)
+            var lv = findChild(dlg.contentItem, function(it) {{ return it.toString().indexOf("ListView") >= 0; }});
+            if (!lv) {{ console.log("FAIL: no plugin ListView"); Qt.quit(); return; }}
+            lv.contentY = 180;
+            mockCtrl.discovery_revision++;
+            if (Math.abs(lv.contentY - 180) > 2) {{
+                console.log("FAIL: discovery_revisionChanged reset scroll to " + lv.contentY); Qt.quit(); return;
+            }}
+
+            // 2. Refresh dialog checkbox not covered by footer (c47598ec2)
+            var modal = null;
+            var pools = [dlg.contentData, dlg.data];
+            for (var p = 0; p < pools.length && !modal; p++) {{
+                var arr = pools[p] || [];
+                for (var d = 0; d < arr.length; d++) {{
+                    if (arr[d] && arr[d].title === "Refresh Plugins") {{ modal = arr[d]; break; }}
+                }}
+            }}
+            if (!modal) {{ console.log("FAIL: refreshModal not found in dlg.contentData"); Qt.quit(); return; }}
+            modal.open();
+            step3.targetModal = modal;
+            step3.start();
+        }}
+    }}
+    Timer {{
+        id: step3; property var targetModal: null; interval: 100; repeat: false
+        onTriggered: {{
+            var modal = targetModal;
+            var rescanCb = findChild(modal.contentItem, function(it) {{ return it.text && it.text.indexOf("Ignore cache") >= 0; }});
+            if (!rescanCb) {{ console.log("FAIL: rescanAllCb not found in opened refreshModal"); Qt.quit(); return; }}
+            if (modal.footer) {{
+                var cbBottom = rescanCb.mapToItem(modal.popupItem, 0, rescanCb.height).y;
+                var footerTop = modal.footer.mapToItem(modal.popupItem, 0, 0).y;
+                if (cbBottom > footerTop + 1) {{
+                    console.log("FAIL: rescan checkbox (" + cbBottom + ") overlaps footer (" + footerTop + ")"); Qt.quit(); return;
+                }}
+            }}
+            console.log("ALL_CHECKS_PASSED");
+            Qt.quit();
+        }}
+    }}
+}}
+''')
+
+    def test_rack_peak_meters_visible_in_narrow_split_view(self):
+        """Regression for 694a30b10: rack peak meters must stay visible in narrow Split View."""
+        qml_uri = QML_DIR.as_uri()
+        self._run_qml(f'''
+import QtQuick
+import QtQuick.Controls as Controls
+import "{qml_uri}" as FrancaQml
+
+Controls.ApplicationWindow {{
+    id: hostWin
+    width: 320
+    height: 400
+    visible: true
+
+    QtObject {{
+        id: mockCtrl
+        property bool engine_running: true
+        property bool show_meters: true
+        property bool split_view: true
+        property int split_minimap_dock: 0
+        property bool export_lv2_enabled: false
+        property string categories_json: "[]"
+        property string rack_json: JSON.stringify([{{
+            plugin_id: 0, name: "Very Long Vocal Compressor Name That Should Elide",
+            format: "VST3", active: true, has_custom_ui: true, category: 0, category_color: "",
+            in_channels: 2, out_channels: 2, unavailable_error: ""
+        }}])
+        property string meters_json: JSON.stringify([{{
+            in_l: 0.5, in_r: 0.4, out_l: 0.6, out_r: 0.5, clip_warn: false
+        }}])
+        function move_plugin(a, b) {{}}
+        function set_plugin_active(id, a) {{}}
+        function toggle_custom_ui(id) {{}}
+        function dismiss_clip_warning(id) {{}}
+        function set_plugin_category(id, c) {{}}
+        function reset_parameters(id) {{}}
+        function randomize_parameters(id) {{}}
+        function clone_plugin(id) {{}}
+        function remove_plugin(id) {{}}
+        function find_plugin_in_patchbay(id) {{}}
+        function sync_rack_to_patchbay(id) {{}}
+        function export_plugin_lv2(id) {{}}
+    }}
+
+    FrancaQml.RackView {{
+        id: rack
+        anchors.fill: parent
+        controller: mockCtrl
+        splitMode: true
+    }}
+
+    function findAll(item, pred, out) {{
+        if (!item) return;
+        if (pred(item)) out.push(item);
+        var kids = item.children || [];
+        for (var i = 0; i < kids.length; i++) findAll(kids[i], pred, out);
+    }}
+
+    Timer {{
+        interval: 120; running: true; repeat: false
+        onTriggered: {{
+            if (!rack.compactMode) {{ console.log("FAIL: expected compactMode at 320px"); Qt.quit(); return; }}
+            var meters = [];
+            findAll(rack, function(it) {{ return it.toString().indexOf("PeakMeter") >= 0; }}, meters);
+            if (meters.length < 2) {{ console.log("FAIL: expected 2 PeakMeters, found " + meters.length); Qt.quit(); return; }}
+            for (var i = 0; i < meters.length; i++) {{
+                var m = meters[i];
+                var rightEdge = m.mapToItem(rack, m.width, 0).x;
+                if (!m.visible || m.width <= 0 || rightEdge > rack.width + 1) {{
+                    console.log("FAIL: PeakMeter " + i + " hidden/clipped: visible=" + m.visible + " w=" + m.width + " right=" + rightEdge + " rackW=" + rack.width);
+                    Qt.quit();
+                    return;
+                }}
+            }}
+            console.log("ALL_CHECKS_PASSED");
+            Qt.quit();
+        }}
+    }}
+}}
+''')
 
 
 class IpcClientProtocolTests(unittest.TestCase):

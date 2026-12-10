@@ -2207,3 +2207,20 @@ impl qobject::FrancaController {
         self.sync_properties();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::percent_decode_path;
+
+    #[test]
+    fn percent_decode_path_handles_spaces_utf8_and_malformed() {
+        // Regression for f7d887de4: dropped file:// URLs with spaces & UTF-8 must decode cleanly
+        assert_eq!(
+            percent_decode_path("/home/user/My%20Projects/caf%C3%A9%20mix.carxp"),
+            "/home/user/My Projects/café mix.carxp"
+        );
+        assert_eq!(percent_decode_path("/plain/path.carxp"), "/plain/path.carxp");
+        assert_eq!(percent_decode_path("/100%25_done.carxp"), "/100%_done.carxp");
+        assert_eq!(percent_decode_path("/bad%ZZ/trail%"), "/bad%ZZ/trail%");
+    }
+}

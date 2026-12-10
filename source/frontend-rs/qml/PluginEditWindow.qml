@@ -9,8 +9,25 @@ Controls.ApplicationWindow {
     id: win
     required property var controller
     property int pluginId: -1
+    property int loadedPluginId: -1
     property var editData: ({})
     property string paramFilter: ""
+    property var scalePointsMap: ({})
+    property int scalePointsRevision: 0
+    property var optionsList: []
+    property var programsList: []
+    property var midiProgramsList: []
+    property string _lastOptionsJson: ""
+    property string _lastProgramsJson: ""
+    property string _lastMidiProgramsJson: ""
+
+    readonly property int valueColumnWidth: Math.min(180, Math.max(100, Math.floor(win.width * 0.25)))
+
+    ListModel {
+        id: paramModel
+    }
+
+    onParamFilterChanged: syncParamModel(false)
 
     readonly property var midiCcItems: [
         { cc: -1, label: "None" },
@@ -35,17 +52,31 @@ Controls.ApplicationWindow {
     ]
 
     title: (editData.name ? editData.name + " — " : "") + qsTr("Parameters")
-    width: 620
-    height: 540
-    minimumWidth: 480
-    minimumHeight: 380
+    width: 740
+    height: 560
+    minimumWidth: 540
+    minimumHeight: 400
 
     function openForPlugin(pid) {
+        var changed = (pluginId !== pid);
         pluginId = pid;
+        if (changed) {
+            paramFilter = "";
+        }
         refreshData();
         show();
         raise();
         requestActivate();
+    }
+
+    function scalePointsEqual(a, b) {
+        var al = a ? a.length : 0;
+        var bl = b ? b.length : 0;
+        if (al !== bl) return false;
+        for (var i = 0; i < al; i++) {
+            if (a[i].value !== b[i].value || a[i].label !== b[i].label) return false;
+        }
+        return true;
     }
 
     function refreshData() {
@@ -56,7 +87,32 @@ Controls.ApplicationWindow {
                 close();
                 return;
             }
+            var pluginChanged = (loadedPluginId !== pluginId);
+            loadedPluginId = pluginId;
             editData = parsed;
+
+            var opts = parsed.options || [];
+            var optsJson = JSON.stringify(opts);
+            if (pluginChanged || optsJson !== _lastOptionsJson) {
+                _lastOptionsJson = optsJson;
+                optionsList = opts;
+            }
+
+            var progs = parsed.programs || [];
+            var progsJson = JSON.stringify(progs);
+            if (pluginChanged || progsJson !== _lastProgramsJson) {
+                _lastProgramsJson = progsJson;
+                programsList = progs;
+            }
+
+            var mprogs = parsed.midi_programs || [];
+            var mprogsJson = JSON.stringify(mprogs);
+            if (pluginChanged || mprogsJson !== _lastMidiProgramsJson) {
+                _lastMidiProgramsJson = mprogsJson;
+                midiProgramsList = mprogs;
+            }
+
+            syncParamModel(pluginChanged);
         } catch (e) {}
     }
 
@@ -67,6 +123,110 @@ Controls.ApplicationWindow {
         return list.filter(function(p) {
             return p.name.toLowerCase().indexOf(q) >= 0 || p.group_name.toLowerCase().indexOf(q) >= 0;
         });
+    }
+
+    function syncParamModel(forceRebuild) {
+        var filtered = filteredParams();
+        var sameStructure = !forceRebuild && (filtered.length === paramModel.count);
+        if (sameStructure) {
+            for (var i = 0; i < filtered.length; i++) {
+                var row = paramModel.get(i);
+                var p = filtered[i];
+                var hasSp = !!(p.scale_points && p.scale_points.length > 0);
+                if (row.paramIndex !== p.index
+                        || row.group_name !== (p.group_name || "Parameters")
+                        || row.is_boolean !== !!p.is_boolean
+                        || row.has_scale_points !== hasSp
+                        || (hasSp && !scalePointsEqual(scalePointsMap[p.index], p.scale_points))) {
+                    sameStructure = false;
+                    break;
+                }
+            }
+        }
+
+        if (sameStructure) {
+            for (var j = 0; j < filtered.length; j++) {
+                var r = paramModel.get(j);
+                var item = filtered[j];
+                var nm = item.name || "";
+                var un = item.unit || "";
+                var cm = item.comment || "";
+                var isOut = !!item.is_output;
+                var isRo = !!item.is_read_only;
+                var isInt = !!item.is_integer;
+                var isLog = !!item.is_logarithmic;
+                var isAuto = !!item.is_automatable;
+                var mn = Number(item.min);
+                var mx = Number(item.max);
+                var df = Number(item.def);
+                var vl = Number(item.value);
+                var ct = item.custom_text || "";
+                var mch = item.midi_channel || 0;
+                var mci = item.mapped_control_index !== undefined ? item.mapped_control_index : -1;
+                var mmn = item.mapped_minimum !== undefined ? Number(item.mapped_minimum) : mn;
+                var mmx = item.mapped_maximum !== undefined ? Number(item.mapped_maximum) : mx;
+
+                // Update range before value so Slider never clamps against stale bounds
+                if (r.min !== mn) paramModel.setProperty(j, "min", mn);
+                if (r.max !== mx) paramModel.setProperty(j, "max", mx);
+                if (r.value !== vl) paramModel.setProperty(j, "value", vl);
+                if (r.def !== df) paramModel.setProperty(j, "def", df);
+                if (r.custom_text !== ct) paramModel.setProperty(j, "custom_text", ct);
+                if (r.name !== nm) paramModel.setProperty(j, "name", nm);
+                if (r.unit !== un) paramModel.setProperty(j, "unit", un);
+                if (r.comment !== cm) paramModel.setProperty(j, "comment", cm);
+                if (r.is_output !== isOut) paramModel.setProperty(j, "is_output", isOut);
+                if (r.is_read_only !== isRo) paramModel.setProperty(j, "is_read_only", isRo);
+                if (r.is_integer !== isInt) paramModel.setProperty(j, "is_integer", isInt);
+                if (r.is_logarithmic !== isLog) paramModel.setProperty(j, "is_logarithmic", isLog);
+                if (r.is_automatable !== isAuto) paramModel.setProperty(j, "is_automatable", isAuto);
+                if (r.midi_channel !== mch) paramModel.setProperty(j, "midi_channel", mch);
+                if (r.mapped_control_index !== mci) paramModel.setProperty(j, "mapped_control_index", mci);
+                if (r.mapped_minimum !== mmn) paramModel.setProperty(j, "mapped_minimum", mmn);
+                if (r.mapped_maximum !== mmx) paramModel.setProperty(j, "mapped_maximum", mmx);
+            }
+            return;
+        }
+
+        var nextSpMap = {};
+        for (var k = 0; k < filtered.length; k++) {
+            var spItem = filtered[k];
+            if (spItem.scale_points && spItem.scale_points.length > 0) {
+                nextSpMap[spItem.index] = spItem.scale_points;
+            }
+        }
+        scalePointsMap = nextSpMap;
+        scalePointsRevision = scalePointsRevision + 1;
+
+        paramModel.clear();
+        for (var m = 0; m < filtered.length; m++) {
+            var fp = filtered[m];
+            var fmn = Number(fp.min);
+            var fmx = Number(fp.max);
+            paramModel.append({
+                paramIndex: fp.index,
+                name: fp.name || "",
+                unit: fp.unit || "",
+                comment: fp.comment || "",
+                group_name: fp.group_name || "Parameters",
+                is_output: !!fp.is_output,
+                is_read_only: !!fp.is_read_only,
+                is_boolean: !!fp.is_boolean,
+                is_integer: !!fp.is_integer,
+                is_logarithmic: !!fp.is_logarithmic,
+                is_automatable: !!fp.is_automatable,
+                has_scale_points: !!(fp.scale_points && fp.scale_points.length > 0),
+                value: Number(fp.value),
+                def: Number(fp.def),
+                min: fmn,
+                max: fmx,
+                custom_text: fp.custom_text || "",
+                midi_channel: fp.midi_channel || 0,
+                mapped_control_index: fp.mapped_control_index !== undefined ? fp.mapped_control_index : -1,
+                mapped_minimum: fp.mapped_minimum !== undefined ? Number(fp.mapped_minimum) : fmn,
+                mapped_maximum: fp.mapped_maximum !== undefined ? Number(fp.mapped_maximum) : fmx
+            });
+        }
     }
 
     Connections {
@@ -90,14 +250,14 @@ Controls.ApplicationWindow {
     header: Controls.ToolBar {
         RowLayout {
             anchors.fill: parent
+            spacing: 2
             Controls.TabBar {
                 id: editTabs
                 Controls.TabButton { text: qsTr("Parameters") }
-                Controls.TabButton { text: qsTr("Info & Options") }
+                Controls.TabButton { text: qsTr("Info && Options") }
                 Controls.TabButton {
                     text: qsTr("Programs")
-                    enabled: !!((win.editData.programs && win.editData.programs.length > 0)
-                             || (win.editData.midi_programs && win.editData.midi_programs.length > 0))
+                    enabled: win.programsList.length > 0 || win.midiProgramsList.length > 0
                 }
                 Controls.TabButton { text: qsTr("Keyboard") }
             }
@@ -105,20 +265,33 @@ Controls.ApplicationWindow {
             Controls.ToolButton {
                 text: qsTr("Reset")
                 icon.name: "edit-undo"
+                display: win.width < 700 ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: qsTr("Reset all parameters")
                 onClicked: win.controller.reset_parameters(win.pluginId)
             }
             Controls.ToolButton {
                 text: qsTr("Randomize")
+                icon.name: "media-playlist-shuffle"
+                display: win.width < 700 ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: qsTr("Randomize parameters")
                 onClicked: win.controller.randomize_parameters(win.pluginId)
             }
             Controls.ToolButton {
                 text: qsTr("Load…")
                 icon.name: "document-open"
+                display: win.width < 700 ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: qsTr("Load plugin state…")
                 onClicked: win.controller.load_plugin_state(win.pluginId)
             }
             Controls.ToolButton {
                 text: qsTr("Save…")
                 icon.name: "document-save"
+                display: win.width < 700 ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: qsTr("Save plugin state…")
                 onClicked: win.controller.save_plugin_state(win.pluginId)
             }
         }
@@ -135,9 +308,15 @@ Controls.ApplicationWindow {
             spacing: 12
 
             Controls.CheckBox {
+                id: activeCheck
                 text: qsTr("Active")
-                checked: !!win.editData.active
                 onToggled: win.controller.set_plugin_active(win.pluginId, checked)
+                Binding {
+                    target: activeCheck
+                    property: "checked"
+                    value: !!win.editData.active
+                    restoreMode: Binding.RestoreNone
+                }
             }
 
             RowLayout {
@@ -145,12 +324,23 @@ Controls.ApplicationWindow {
                 spacing: 4
                 Controls.Label { text: qsTr("Dry/Wet:") }
                 Controls.Slider {
+                    id: dryWetSlider
                     implicitWidth: 100
                     from: 0.0; to: 1.0
-                    value: win.editData.drywet !== undefined ? win.editData.drywet : 1.0
                     onMoved: win.controller.set_internal_param(win.pluginId, -3, value)
+                    Binding {
+                        target: dryWetSlider
+                        property: "value"
+                        value: win.editData.drywet !== undefined ? win.editData.drywet : 1.0
+                        when: !dryWetSlider.pressed
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
-                Controls.Label { text: Math.round((win.editData.drywet || 0) * 100) + "%" }
+                Controls.Label {
+                    Layout.preferredWidth: 40
+                    horizontalAlignment: Text.AlignRight
+                    text: Math.round(dryWetSlider.value * 100) + "%"
+                }
             }
 
             RowLayout {
@@ -158,12 +348,23 @@ Controls.ApplicationWindow {
                 spacing: 4
                 Controls.Label { text: qsTr("Volume:") }
                 Controls.Slider {
+                    id: volumeSlider
                     implicitWidth: 100
                     from: 0.0; to: 1.27
-                    value: win.editData.volume !== undefined ? win.editData.volume : 1.0
                     onMoved: win.controller.set_internal_param(win.pluginId, -4, value)
+                    Binding {
+                        target: volumeSlider
+                        property: "value"
+                        value: win.editData.volume !== undefined ? win.editData.volume : 1.0
+                        when: !volumeSlider.pressed
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
-                Controls.Label { text: Math.round((win.editData.volume || 0) * 100) + "%" }
+                Controls.Label {
+                    Layout.preferredWidth: 40
+                    horizontalAlignment: Text.AlignRight
+                    text: Math.round(volumeSlider.value * 100) + "%"
+                }
             }
 
             RowLayout {
@@ -171,17 +372,31 @@ Controls.ApplicationWindow {
                 spacing: 4
                 Controls.Label { text: qsTr("Bal L:") }
                 Controls.Slider {
+                    id: balLeftSlider
                     implicitWidth: 80
                     from: -1.0; to: 1.0
-                    value: win.editData.balance_left !== undefined ? win.editData.balance_left : -1.0
                     onMoved: win.controller.set_internal_param(win.pluginId, -5, value)
+                    Binding {
+                        target: balLeftSlider
+                        property: "value"
+                        value: win.editData.balance_left !== undefined ? win.editData.balance_left : -1.0
+                        when: !balLeftSlider.pressed
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
                 Controls.Label { text: qsTr("R:") }
                 Controls.Slider {
+                    id: balRightSlider
                     implicitWidth: 80
                     from: -1.0; to: 1.0
-                    value: win.editData.balance_right !== undefined ? win.editData.balance_right : 1.0
                     onMoved: win.controller.set_internal_param(win.pluginId, -6, value)
+                    Binding {
+                        target: balRightSlider
+                        property: "value"
+                        value: win.editData.balance_right !== undefined ? win.editData.balance_right : 1.0
+                        when: !balRightSlider.pressed
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
             }
 
@@ -190,10 +405,17 @@ Controls.ApplicationWindow {
                 spacing: 4
                 Controls.Label { text: qsTr("Pan:") }
                 Controls.Slider {
+                    id: panSlider
                     implicitWidth: 100
                     from: -1.0; to: 1.0
-                    value: win.editData.panning !== undefined ? win.editData.panning : 0.0
                     onMoved: win.controller.set_internal_param(win.pluginId, -7, value)
+                    Binding {
+                        target: panSlider
+                        property: "value"
+                        value: win.editData.panning !== undefined ? win.editData.panning : 0.0
+                        when: !panSlider.pressed
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
             }
         }
@@ -229,8 +451,9 @@ Controls.ApplicationWindow {
                     clip: true
 
                     ListView {
-                        model: win.filteredParams()
+                        model: paramModel
                         spacing: 4
+                        boundsBehavior: Flickable.StopAtBounds
                         section.property: "group_name"
                         section.delegate: Controls.Label {
                             required property string section
@@ -243,93 +466,170 @@ Controls.ApplicationWindow {
 
                         delegate: RowLayout {
                             id: pRow
-                            required property var modelData
-                            width: ListView.view.width - 12
+                            required property int paramIndex
+                            required property string name
+                            required property string unit
+                            required property string comment
+                            required property string group_name
+                            required property bool is_output
+                            required property bool is_read_only
+                            required property bool is_boolean
+                            required property bool is_integer
+                            required property bool is_logarithmic
+                            required property bool is_automatable
+                            required property bool has_scale_points
+                            required property real value
+                            required property real def
+                            required property real min
+                            required property real max
+                            required property string custom_text
+                            required property int midi_channel
+                            required property int mapped_control_index
+                            required property real mapped_minimum
+                            required property real mapped_maximum
+
+                            width: ListView.view ? ListView.view.width - 12 : 0
                             spacing: 6
 
                             Controls.Label {
-                                Layout.preferredWidth: 180
+                                id: pNameLbl
+                                Layout.preferredWidth: 165
+                                Layout.minimumWidth: 120
                                 elide: Text.ElideRight
-                                text: modelData.unit ? (modelData.name + " (" + modelData.unit + ")") : modelData.name
-                                opacity: modelData.is_output ? 0.75 : 1.0
-                                Controls.ToolTip.visible: modelData.comment && pLblHover.containsMouse
-                                Controls.ToolTip.text: modelData.comment || ""
+                                text: pRow.unit ? (pRow.name + " (" + pRow.unit + ")") : pRow.name
+                                opacity: pRow.is_output ? 0.75 : 1.0
+                                Controls.ToolTip.visible: (pRow.comment.length > 0 || pNameLbl.truncated) && pLblHover.containsMouse
+                                Controls.ToolTip.text: pRow.comment.length > 0
+                                    ? (pNameLbl.truncated ? (pNameLbl.text + "\n" + pRow.comment) : pRow.comment)
+                                    : pNameLbl.text
                                 MouseArea { id: pLblHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
                             }
 
-                            // Boolean control
+                            // Boolean control (left-aligned with an expanding spacer so columns stay aligned)
                             Controls.CheckBox {
-                                visible: !!modelData.is_boolean
-                                enabled: !modelData.is_read_only
-                                checked: modelData.value >= 0.5 * (modelData.min + modelData.max)
-                                onToggled: win.controller.set_param_value(win.pluginId, modelData.index, checked ? modelData.max : modelData.min)
+                                id: paramCheck
+                                visible: pRow.is_boolean
+                                enabled: !pRow.is_read_only
+                                onToggled: win.controller.set_param_value(win.pluginId, pRow.paramIndex, checked ? pRow.max : pRow.min)
+                                Binding {
+                                    target: paramCheck
+                                    property: "checked"
+                                    value: pRow.value >= 0.5 * (pRow.min + pRow.max)
+                                    restoreMode: Binding.RestoreNone
+                                }
+                            }
+                            Item {
+                                visible: pRow.is_boolean
+                                Layout.fillWidth: true
                             }
 
                             // Scale points ComboBox
                             Controls.ComboBox {
-                                visible: !modelData.is_boolean && !modelData.is_read_only && modelData.scale_points && modelData.scale_points.length > 0
+                                id: paramCombo
+                                visible: !pRow.is_boolean && !pRow.is_read_only && pRow.has_scale_points
                                 Layout.fillWidth: true
-                                model: modelData.scale_points || []
-                                textRole: "label"
-                                currentIndex: {
-                                    var sps = modelData.scale_points || [];
-                                    var best = 0, bestD = 1e9;
-                                    for (var i = 0; i < sps.length; i++) {
-                                        var d = Math.abs(sps[i].value - modelData.value);
-                                        if (d < bestD) { bestD = d; best = i; }
-                                    }
-                                    return best;
+                                Layout.minimumWidth: 120
+                                readonly property var scalePoints: {
+                                    var _rev = win.scalePointsRevision;
+                                    return win.scalePointsMap[pRow.paramIndex] || [];
                                 }
+                                model: scalePoints
+                                textRole: "label"
                                 onActivated: function(idx) {
-                                    var sp = modelData.scale_points[idx];
-                                    if (sp) win.controller.set_param_value(win.pluginId, modelData.index, sp.value);
+                                    var sp = scalePoints[idx];
+                                    if (sp) win.controller.set_param_value(win.pluginId, pRow.paramIndex, sp.value);
+                                }
+                                Binding {
+                                    target: paramCombo
+                                    property: "currentIndex"
+                                    when: !paramCombo.popup.visible
+                                    restoreMode: Binding.RestoreNone
+                                    value: {
+                                        var sps = paramCombo.scalePoints;
+                                        var best = 0, bestD = 1e9;
+                                        for (var i = 0; i < sps.length; i++) {
+                                            var d = Math.abs(sps[i].value - pRow.value);
+                                            if (d < bestD) { bestD = d; best = i; }
+                                        }
+                                        return best;
+                                    }
                                 }
                             }
 
                             // Continuous / Integer slider
                             Controls.Slider {
-                                visible: !modelData.is_boolean && (modelData.is_read_only || !modelData.scale_points || modelData.scale_points.length === 0)
+                                id: paramSlider
+                                visible: !pRow.is_boolean && (pRow.is_read_only || !pRow.has_scale_points)
                                 Layout.fillWidth: true
-                                enabled: !modelData.is_read_only
-                                from: modelData.min
-                                to: modelData.max
-                                stepSize: modelData.is_integer ? 1.0 : 0.0
-                                value: modelData.value
-                                onMoved: win.controller.set_param_value(win.pluginId, modelData.index, value)
+                                Layout.minimumWidth: 120
+                                enabled: !pRow.is_read_only
+                                from: pRow.min
+                                to: pRow.max
+                                stepSize: pRow.is_integer ? 1.0 : 0.0
+                                onMoved: win.controller.set_param_value(win.pluginId, pRow.paramIndex, value)
+                                Binding {
+                                    target: paramSlider
+                                    property: "value"
+                                    value: pRow.value
+                                    when: !paramSlider.pressed
+                                    restoreMode: Binding.RestoreNone
+                                }
                             }
 
                             // Value readout
                             Controls.Label {
-                                Layout.preferredWidth: 74
+                                id: valLabel
+                                Layout.preferredWidth: win.valueColumnWidth
+                                Layout.minimumWidth: win.valueColumnWidth
+                                Layout.maximumWidth: win.valueColumnWidth
                                 horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
+                                clip: true
                                 font.family: "monospace"
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                text: modelData.custom_text && modelData.custom_text.length > 0
-                                    ? modelData.custom_text
-                                    : (modelData.is_integer ? Math.round(modelData.value).toString() : modelData.value.toFixed(3))
+                                text: {
+                                    if (pRow.custom_text.length > 0) return pRow.custom_text;
+                                    var v = (paramSlider.visible && paramSlider.pressed) ? paramSlider.value : pRow.value;
+                                    return pRow.is_integer ? Math.round(v).toString() : v.toFixed(3);
+                                }
+                                Controls.ToolTip.visible: valLabel.truncated && valHover.containsMouse
+                                Controls.ToolTip.text: valLabel.text
+                                MouseArea { id: valHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
                             }
 
                             // Reset default
                             Controls.ToolButton {
-                                visible: !modelData.is_read_only
+                                Layout.preferredWidth: 30
+                                enabled: !pRow.is_read_only
+                                opacity: enabled ? 1.0 : 0.0
                                 icon.name: "edit-undo"
-                                Controls.ToolTip.visible: hovered
+                                Controls.ToolTip.visible: enabled && hovered
                                 Controls.ToolTip.text: qsTr("Reset to default")
-                                onClicked: win.controller.set_param_value(win.pluginId, modelData.index, modelData.def)
+                                onClicked: win.controller.set_param_value(win.pluginId, pRow.paramIndex, pRow.def)
                             }
 
                             // MIDI CC mapping button
                             Controls.ToolButton {
-                                visible: !modelData.is_read_only && !!modelData.is_automatable
+                                Layout.preferredWidth: 48
+                                enabled: !pRow.is_read_only && pRow.is_automatable
+                                opacity: enabled ? 1.0 : 0.0
                                 text: {
-                                    var cc = modelData.mapped_control_index;
+                                    var cc = pRow.mapped_control_index;
                                     if (cc === -1) return "CC";
                                     if (cc === 130) return "CV";
                                     if (cc === 131) return "PB";
                                     if (cc === 132) return "Learn";
                                     return "CC" + cc;
                                 }
-                                onClicked: ccDialog.openForParam(modelData)
+                                onClicked: ccDialog.openForParam({
+                                    index: pRow.paramIndex,
+                                    mapped_control_index: pRow.mapped_control_index,
+                                    midi_channel: pRow.midi_channel,
+                                    mapped_minimum: pRow.mapped_minimum,
+                                    mapped_maximum: pRow.mapped_maximum,
+                                    min: pRow.min,
+                                    max: pRow.max
+                                })
                             }
                         }
                     }
@@ -369,9 +669,16 @@ Controls.ApplicationWindow {
                         Controls.Label { text: (win.editData.latency || 0) + " frames" }
                         Controls.Label { text: qsTr("Control Channel:"); opacity: 0.75 }
                         Controls.ComboBox {
+                            id: ctrlChCombo
                             model: ["None","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16"]
-                            currentIndex: (win.editData.ctrl_channel !== undefined ? win.editData.ctrl_channel + 1 : 0)
                             onActivated: function(idx) { win.controller.set_ctrl_channel(win.pluginId, idx - 1); }
+                            Binding {
+                                target: ctrlChCombo
+                                property: "currentIndex"
+                                value: win.editData.ctrl_channel !== undefined ? win.editData.ctrl_channel + 1 : 0
+                                when: !ctrlChCombo.popup.visible
+                                restoreMode: Binding.RestoreNone
+                            }
                         }
                     }
 
@@ -379,7 +686,7 @@ Controls.ApplicationWindow {
                     Kirigami.Heading { text: qsTr("Plugin Options"); level: 4 }
 
                     Repeater {
-                        model: win.editData.options || []
+                        model: win.optionsList
                         delegate: Controls.CheckBox {
                             required property var modelData
                             text: modelData.label
@@ -400,29 +707,43 @@ Controls.ApplicationWindow {
             ColumnLayout {
                 spacing: 10
                 Controls.Label {
-                    visible: !!(win.editData.programs && win.editData.programs.length > 0)
+                    visible: win.programsList.length > 0
                     text: qsTr("Programs:")
                     font.bold: true
                 }
                 Controls.ComboBox {
-                    visible: !!(win.editData.programs && win.editData.programs.length > 0)
+                    id: programsCombo
+                    visible: win.programsList.length > 0
                     Layout.fillWidth: true
-                    model: win.editData.programs || []
-                    currentIndex: Math.max(0, win.editData.current_program || 0)
+                    model: win.programsList
                     onActivated: function(idx) { win.controller.set_program(win.pluginId, idx); }
+                    Binding {
+                        target: programsCombo
+                        property: "currentIndex"
+                        value: Math.max(0, win.editData.current_program || 0)
+                        when: !programsCombo.popup.visible
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
 
                 Controls.Label {
-                    visible: !!(win.editData.midi_programs && win.editData.midi_programs.length > 0)
+                    visible: win.midiProgramsList.length > 0
                     text: qsTr("MIDI Programs:")
                     font.bold: true
                 }
                 Controls.ComboBox {
-                    visible: !!(win.editData.midi_programs && win.editData.midi_programs.length > 0)
+                    id: midiProgramsCombo
+                    visible: win.midiProgramsList.length > 0
                     Layout.fillWidth: true
-                    model: win.editData.midi_programs || []
-                    currentIndex: Math.max(0, win.editData.current_midi_program || 0)
+                    model: win.midiProgramsList
                     onActivated: function(idx) { win.controller.set_midi_program(win.pluginId, idx); }
+                    Binding {
+                        target: midiProgramsCombo
+                        property: "currentIndex"
+                        value: Math.max(0, win.editData.current_midi_program || 0)
+                        when: !midiProgramsCombo.popup.visible
+                        restoreMode: Binding.RestoreNone
+                    }
                 }
                 Item { Layout.fillHeight: true }
             }

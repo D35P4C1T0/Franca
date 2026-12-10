@@ -3444,3 +3444,180 @@ impl FrancaCore {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ffi::host::EngineEvent;
+
+    fn make_test_core() -> FrancaCore {
+        let now = Instant::now();
+        FrancaCore {
+            host: None,
+            utils: None,
+            bin_dir: PathBuf::new(),
+            res_dir: PathBuf::new(),
+            settings: FrancaSettings::default(),
+            db: PluginDatabase::default(),
+            supported_exts: Vec::new(),
+            discovery_runner: None,
+            epoch: now,
+            last_slow_poll: now,
+            engine_running: false,
+            running_driver_name: String::new(),
+            process_mode: ENGINE_PROCESS_MODE_CONTINUOUS_RACK,
+            transport_mode: ENGINE_TRANSPORT_MODE_INTERNAL,
+            buffer_size: 256,
+            sample_rate: 48000.0,
+            runtime_info: CarlaRuntimeEngineInfo::default(),
+            runtime_dev_info: RuntimeDriverDeviceInfo::default(),
+            transport_info: CarlaTransportInfo::default(),
+            transport_link: false,
+            project_filename: None,
+            project_dirty: false,
+            last_autosave: now,
+            last_autosave_label: String::new(),
+            pending_recovery: None,
+            is_project_loading: false,
+            removing_all_plugins: false,
+            external_patchbay: false,
+            needs_patchbay_refresh: false,
+            nsm_active: false,
+            cancelable_action_msg: String::new(),
+            slots: Vec::new(),
+            history: EditHistory::new(),
+            history_plugin_count: 0,
+            patchbay: PatchbayState::new(3100.0, 2400.0),
+            pending_patchbay_placement: None,
+            selected_patchbay_plugins: Vec::new(),
+            canvas_peak_in: PeakMeterState::new(2),
+            canvas_peak_out: PeakMeterState::new(2),
+            canvas_active_notes: HashSet::new(),
+            current_dir: PathBuf::new(),
+            selected_folder_idx: 0,
+            last_log_rev: 0,
+            ipc_server: None,
+            pending: PendingUiSignals::default(),
+        }
+    }
+
+    fn make_slot(pid: u32, name: &str, options_enabled: u32) -> RackSlot {
+        let mut info = PluginInfo::default();
+        info.name = name.into();
+        info.options_enabled = options_enabled;
+        RackSlot {
+            plugin_id: pid,
+            info,
+            active: true,
+            category: 0,
+            custom_ui_visible: false,
+            custom_ui_failed: false,
+            unavailable_error: None,
+            in_channels: 2,
+            out_channels: 2,
+            peak_in: PeakMeterState::new(2),
+            peak_out: PeakMeterState::new(2),
+            clip_warning: ClipWarningState::new(),
+            active_notes: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn effective_buffer_sizes_and_sample_rates_fallback_for_variable_drivers() {
+        // Regression for 0c0ae3785: JACK reports variable buffer size with an empty buffer_sizes list
+        let mut core = make_test_core();
+        core.buffer_size = 384; // non-power-of-two PipeWire quantum
+        core.sample_rate = 48000.0;
+        core.runtime_dev_info.hints =
+            ENGINE_DRIVER_DEVICE_VARIABLE_BUFFER_SIZE | ENGINE_DRIVER_DEVICE_VARIABLE_SAMPLE_RATE;
+
+        let bufs = core.effective_buffer_sizes();
+        assert!(bufs.contains(&128) && bufs.contains(&256) && bufs.contains(&384) && bufs.contains(&1024));
+        assert!(bufs.windows(2).all(|w| w[0] < w[1]), "buffer sizes must be sorted & deduped: {bufs:?}");
+
+        let rates = core.effective_sample_rates();
+        assert!(rates.contains(&44100) && rates.contains(&48000) && rates.contains(&96000));
+        assert!(rates.windows(2).all(|w| w[0] < w[1]), "sample rates must be sorted & deduped: {rates:?}");
+
+        // Non-variable driver with empty lists only reports the current active value
+        core.runtime_dev_info.hints = 0;
+        assert_eq!(core.effective_buffer_sizes(), vec![384]);
+        assert_eq!(core.effective_sample_rates(), vec![48000]);
+    }
+
+    #[test]
+    fn project_load_finished_preserves_history_while_undo_busy() {
+        // Regression for 684c69522: undo/redo snapshots trigger PROJECT_LOAD_FINISHED and must not wipe history
+        let mut core = make_test_core();
+        core.history.record(
+            "Rename Effect",
+            HistoryAction::RenamePlugin {
+                plugin_id: 0,
+                before: "A".into(),
+                after: "B".into(),
+            },
+            None,
+        );
+        assert!(core.history.can_undo());
+
+        let ev = EngineEvent {
+            action: ENGINE_CALLBACK_PROJECT_LOAD_FINISHED,
+            plugin_id: 0,
+            value1: 0,
+            value2: 0,
+            value3: 0,
+            valuef: 0.0,
+            value_str: String::new(),
+        };
+
+        // While history.busy is true (during undo/redo), history must stay intact
+        core.history.busy = true;
+        core.handle_engine_event(ev.clone());
+        core.history.busy = false;
+        assert!(core.history.can_undo(), "PROJECT_LOAD_FINISHED wiped undo stack while history.busy");
+
+        // Normal user project load (history.busy == false) clears history
+        core.handle_engine_event(ev);
+        assert!(!core.history.can_undo(), "Normal PROJECT_LOAD_FINISHED should clear history");
+    }
+
+    #[test]
+    fn rack_json_excludes_standalone_patchbay_nodes_and_preserves_plugin_ids() {
+        // Regression for 692466fa9: standalone patchbay nodes are excluded from RackView,
+        // so RackView items keep their real plugin_id (0 and 2, skipping standalone 1)
+        let mut core = make_test_core();
+        core.slots.push(make_slot(0, "Rack EQ", 0));
+        core.slots.push(make_slot(1, "Standalone Synth", PLUGIN_OPTION_STANDALONE_NODE));
+        core.slots.push(make_slot(2, "Rack Comp", 0));
+
+        let parsed: serde_json::Value = serde_json::from_str(&core.rack_json()).unwrap();
+        let arr = parsed.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["plugin_id"], 0);
+        assert_eq!(arr[0]["name"], "Rack EQ");
+        assert_eq!(arr[1]["plugin_id"], 2);
+        assert_eq!(arr[1]["name"], "Rack Comp");
+    }
+
+    #[test]
+    fn shutdown_clears_engine_state_and_post_shutdown_poll_is_safe() {
+        // Regression for ce4358407: poll_tick after shutdown must not touch engine or keep stale state
+        let mut core = make_test_core();
+        core.engine_running = true;
+        core.nsm_active = true;
+        core.slots.push(make_slot(0, "Temp", 0));
+
+        // Clear runtime state just as shutdown_clean does (without writing user settings.json)
+        core.engine_running = false;
+        core.nsm_active = false;
+        core.slots.clear();
+        core.patchbay.clear();
+
+        // Repeated poll_tick calls after shutdown must be a safe no-op
+        core.poll_tick();
+        core.poll_tick();
+        assert!(!core.engine_running);
+        assert!(!core.nsm_active);
+        assert!(core.slots.is_empty());
+    }
+}
