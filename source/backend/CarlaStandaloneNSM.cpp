@@ -41,9 +41,12 @@ public:
 
     ~CarlaNSM()
     {
-        CARLA_SAFE_ASSERT(fOpenResult.load() != 0);
-        CARLA_SAFE_ASSERT(fSaveResult.load() != 0);
+        shutdown();
+    }
 
+    void shutdown() noexcept
+    {
+        fStarted = false;
         if (fServerThread != nullptr)
         {
             lo_server_thread_stop(fServerThread);
@@ -290,7 +293,7 @@ protected:
                                        0, 0, 0.0f,
                                        projectPath);
 
-            for (; fOpenResult.load() == 0;)
+            while (fStarted && fOpenResult.load() == 0)
                 d_msleep(10);
             opened = fOpenResult.load() > 0;
         }
@@ -350,7 +353,7 @@ protected:
                                        CB::NSM_CALLBACK_SAVE,
                                        0, 0, 0.0f, nullptr);
 
-            for (; fSaveResult.load() == 0;)
+            while (fStarted && fSaveResult.load() == 0)
                 d_msleep(10);
             saved = fSaveResult.load() > 0;
         }
@@ -551,7 +554,7 @@ private:
     bool fHasBroadcast;
     bool fHasOptionalGui;
     bool fHasServerControl;
-    bool fStarted;
+    std::atomic<bool> fStarted;
 
     std::atomic<int> fOpenResult;
     std::atomic<int> fSaveResult;
@@ -654,6 +657,15 @@ bool carla_nsm_init(CarlaHostHandle handle, uint64_t pid, const char* executable
 
     // unused
     (void)pid; (void)executableName;
+   #endif
+}
+
+void carla_nsm_shutdown(CarlaHostHandle handle)
+{
+    CARLA_SAFE_ASSERT_RETURN(handle->isStandalone,);
+
+   #ifdef CARLA_ENABLE_STANDALONE_NSM
+    CarlaNSM::getInstance(*(CarlaHostStandalone*)handle).shutdown();
    #endif
 }
 

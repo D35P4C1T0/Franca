@@ -1465,6 +1465,12 @@ impl CarlaHost {
 
 impl Drop for CarlaHost {
     fn drop(&mut self) {
+        // Joining the NSM thread from inside dlclose can deadlock on the loader lock.
+        unsafe {
+            if let Ok(shutdown) = self.lib.get::<unsafe extern "C" fn(CarlaHostHandle)>(b"carla_nsm_shutdown\0") {
+                shutdown(self.handle);
+            }
+        }
         if self.is_engine_running() {
             let _ = self.set_engine_about_to_close();
             let _ = self.engine_close();

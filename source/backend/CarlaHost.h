@@ -1159,6 +1159,11 @@ CARLA_API_EXPORT const char* carla_get_host_osc_url_udp(CarlaHostHandle handle);
 CARLA_API_EXPORT bool carla_nsm_init(CarlaHostHandle handle, uint64_t pid, const char* executableName);
 
 /*!
+ * Stop the NSM server before unloading the host library.
+ */
+CARLA_API_EXPORT void carla_nsm_shutdown(CarlaHostHandle handle);
+
+/*!
  * Respond to an NSM callback.
  */
 CARLA_API_EXPORT void carla_nsm_ready(CarlaHostHandle handle, NsmCallbackOpcode opcode);
