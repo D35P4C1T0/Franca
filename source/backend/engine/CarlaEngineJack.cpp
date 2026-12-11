@@ -2314,7 +2314,7 @@ public:
             // reload plugin to recreate its ports
             plugin->reload();
             plugin->loadStateSave(*saveStatePtr);
-            plugin->setEnabled(true);
+            enablePlugin(plugin.get(), false);
         }
 
         callback(true, true, ENGINE_CALLBACK_PLUGIN_RENAMED, id, 0, 0, 0, 0.0f, uniqueName);
@@ -3057,14 +3057,13 @@ protected:
                 }
             }
 
-            if (pData->options.processMode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK)
-            {
-                pData->graph.processRack(pData, inBuf, outBuf, nframes);
-            }
-            else
             {
                 const CarlaMutexLocker cml(fPatchbayProcThreadProtectionMutex);
-                pData->graph.process(pData, inBuf, outBuf, nframes);
+
+                if (pData->options.processMode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK)
+                    pData->graph.processRack(pData, inBuf, outBuf, nframes);
+                else
+                    pData->graph.process(pData, inBuf, outBuf, nframes);
             }
 
             // output control

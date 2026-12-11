@@ -736,6 +736,12 @@ CarlaPlugin::ProtectedData::ProtectedData(CarlaEngine* const eng, const uint idx
       transientTryCounter(0),
       transientFirstTry(true),
 #endif
+      syncedBufferSizeGen(0),
+      syncedSampleRateGen(0),
+      syncedOfflineGen(0),
+      syncedBufferSize(0),
+      syncedSampleRate(0.0),
+      syncedOffline(false),
       name(nullptr),
       filename(nullptr),
       iconName(nullptr),
@@ -759,7 +765,10 @@ CarlaPlugin::ProtectedData::ProtectedData(CarlaEngine* const eng, const uint idx
 #ifndef BUILD_BRIDGE_ALTERNATIVE_ARCH
     , postProc()
 #endif
-      {}
+{
+    eng->getAudioConfigSnapshot(syncedBufferSizeGen, syncedSampleRateGen, syncedOfflineGen,
+                                syncedBufferSize, syncedSampleRate, syncedOffline);
+}
 
 CarlaPlugin::ProtectedData::~ProtectedData() noexcept
 {

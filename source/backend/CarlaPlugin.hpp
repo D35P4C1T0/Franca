@@ -1087,6 +1087,12 @@ protected:
         CARLA_DECLARE_NON_COPYABLE(ScopedSingleProcessLocker)
     };
 
+    void markBufferSizeSynced(uint64_t gen, uint32_t bufferSize) noexcept;
+    void markSampleRateSynced(uint64_t gen, double sampleRate) noexcept;
+    void markOfflineModeSynced(uint64_t gen, bool offline) noexcept;
+    void syncAudioConfig(uint64_t bufferSizeGen, uint64_t sampleRateGen, uint64_t offlineGen,
+                         uint32_t bufferSize, double sampleRate, bool offline);
+
     friend class CarlaEngine;
     friend class CarlaEngineBridge;
     CARLA_DECLARE_NON_COPYABLE(CarlaPlugin)

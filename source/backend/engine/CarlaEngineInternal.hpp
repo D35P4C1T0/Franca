@@ -277,6 +277,11 @@ struct CarlaEngine::ProtectedData {
     String currentProjectFolder;
 #endif
 
+    CarlaMutex audioConfigMutex;
+    uint64_t   bufferSizeGen;
+    uint64_t   sampleRateGen;
+    uint64_t   offlineGen;
+
     uint32_t bufferSize;
     double   sampleRate;
 

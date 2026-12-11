@@ -1219,6 +1219,7 @@ public:
         : CarlaPlugin(engine, id),
           kEngineHasIdleOnMainThread(engine->hasIdleOnMainThread()),
           fFirstActive(true),
+          fBufferSize(0),
           fAudioAndCvOutBuffers(nullptr),
           fLastKnownLatency(0),
           fRestartFlags(0),
@@ -3099,6 +3100,27 @@ public:
             return false;
         }
 
+        if (pData->audioOut.count + pData->cvOut.count > 0 &&
+            (timeOffset > fBufferSize || frames > fBufferSize - timeOffset))
+        {
+            carla_safe_assert_int2("frames + timeOffset <= fBufferSize", __FILE__, __LINE__,
+                                   static_cast<int>(frames + timeOffset), static_cast<int>(fBufferSize));
+
+            for (uint32_t i=0; i < pData->audioOut.count; ++i)
+            {
+                for (uint32_t k=0; k < frames; ++k)
+                    outBuffer[i][k+timeOffset] = 0.0f;
+            }
+            for (uint32_t i=0; i < pData->cvOut.count; ++i)
+            {
+                for (uint32_t k=0; k < frames; ++k)
+                    cvOut[i][k+timeOffset] = 0.0f;
+            }
+
+            pData->singleMutex.unlock();
+            return false;
+        }
+
         // ------------------------------------------------------------------------------------------------------------
         // Set audio buffers
 
@@ -3355,12 +3377,16 @@ public:
         if (pData->active)
             deactivate();
 
-        for (uint32_t i=0; i < pData->audioOut.count + pData->cvOut.count; ++i)
+        if (fAudioAndCvOutBuffers != nullptr)
         {
-            if (fAudioAndCvOutBuffers[i] != nullptr)
-                delete[] fAudioAndCvOutBuffers[i];
-            fAudioAndCvOutBuffers[i] = new float[newBufferSize];
+            for (uint32_t i=0; i < pData->audioOut.count + pData->cvOut.count; ++i)
+            {
+                if (fAudioAndCvOutBuffers[i] != nullptr)
+                    delete[] fAudioAndCvOutBuffers[i];
+                fAudioAndCvOutBuffers[i] = new float[newBufferSize];
+            }
         }
+        fBufferSize = newBufferSize;
 
         v3_process_setup setup = {
             pData->engine->isOffline() ? V3_OFFLINE : V3_REALTIME,
@@ -3436,6 +3462,7 @@ public:
             delete[] fAudioAndCvOutBuffers;
             fAudioAndCvOutBuffers = nullptr;
         }
+        fBufferSize = 0;
 
         CarlaPlugin::clearBuffers();
 
@@ -3898,6 +3925,7 @@ private:
    #endif
     const bool kEngineHasIdleOnMainThread;
     bool fFirstActive; // first process() call after activate()
+    uint32_t fBufferSize;
     float** fAudioAndCvOutBuffers;
     uint32_t fLastKnownLatency;
     int32_t fRestartFlags;

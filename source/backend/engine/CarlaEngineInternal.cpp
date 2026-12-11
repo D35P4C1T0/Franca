@@ -385,6 +385,10 @@ CarlaEngine::ProtectedData::ProtectedData(CarlaEngine* const engine)
       currentProjectFilename(),
       currentProjectFolder(),
 #endif
+      audioConfigMutex(),
+      bufferSizeGen(0),
+      sampleRateGen(0),
+      offlineGen(0),
       bufferSize(0),
       sampleRate(0.0),
       aboutToClose(false),

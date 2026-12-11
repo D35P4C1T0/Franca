@@ -252,6 +252,13 @@ struct CarlaPlugin::ProtectedData {
     bool    transientFirstTry;
 #endif
 
+    uint64_t syncedBufferSizeGen;
+    uint64_t syncedSampleRateGen;
+    uint64_t syncedOfflineGen;
+    uint32_t syncedBufferSize;
+    double   syncedSampleRate;
+    bool     syncedOffline;
+
     // data 1
     const char* name;
     const char* filename;

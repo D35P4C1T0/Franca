@@ -2101,6 +2101,70 @@ void CarlaPlugin::offlineModeChanged(const bool)
 {
 }
 
+void CarlaPlugin::markBufferSizeSynced(const uint64_t gen, const uint32_t bufferSize) noexcept
+{
+    pData->syncedBufferSizeGen = gen;
+    pData->syncedBufferSize    = bufferSize;
+}
+
+void CarlaPlugin::markSampleRateSynced(const uint64_t gen, const double sampleRate) noexcept
+{
+    pData->syncedSampleRateGen = gen;
+    pData->syncedSampleRate    = sampleRate;
+}
+
+void CarlaPlugin::markOfflineModeSynced(const uint64_t gen, const bool offline) noexcept
+{
+    pData->syncedOfflineGen = gen;
+    pData->syncedOffline    = offline;
+}
+
+void CarlaPlugin::syncAudioConfig(const uint64_t bufferSizeGen,
+                                  const uint64_t sampleRateGen,
+                                  const uint64_t offlineGen,
+                                  const uint32_t bufferSize,
+                                  const double sampleRate,
+                                  const bool offline)
+{
+    const bool needBufferSize = bufferSize > 0 &&
+                                (pData->syncedBufferSizeGen != bufferSizeGen ||
+                                 pData->syncedBufferSize != bufferSize);
+    const bool needSampleRate = sampleRate > 0.0 &&
+                                (pData->syncedSampleRateGen != sampleRateGen ||
+                                 carla_isNotEqual(pData->syncedSampleRate, sampleRate));
+    const bool needOffline    = pData->syncedOfflineGen != offlineGen ||
+                                pData->syncedOffline != offline;
+
+    if (! needBufferSize && ! needSampleRate && ! needOffline)
+        return;
+
+    if (tryLock(true))
+    {
+        if (needBufferSize)
+        {
+            bufferSizeChanged(bufferSize);
+            pData->syncedBufferSizeGen = bufferSizeGen;
+            pData->syncedBufferSize    = bufferSize;
+        }
+
+        if (needSampleRate)
+        {
+            sampleRateChanged(sampleRate);
+            pData->syncedSampleRateGen = sampleRateGen;
+            pData->syncedSampleRate    = sampleRate;
+        }
+
+        if (needOffline)
+        {
+            offlineModeChanged(offline);
+            pData->syncedOfflineGen = offlineGen;
+            pData->syncedOffline    = offline;
+        }
+
+        unlock();
+    }
+}
+
 // -------------------------------------------------------------------
 // Misc
 
@@ -2708,13 +2772,21 @@ CarlaPlugin::ScopedDisabler::~ScopedDisabler() noexcept
     CARLA_SAFE_ASSERT_RETURN(fPlugin->pData->client != nullptr,);
     carla_debug("CarlaPlugin::~ScopedDisabler()");
 
+    fPlugin->pData->masterMutex.unlock();
+
     if (fWasEnabled)
     {
-        fPlugin->pData->enabled = true;
-        fPlugin->pData->client->activate();
+        if (fPlugin->pData->engine != nullptr)
+        {
+            try {
+                fPlugin->pData->engine->enablePlugin(fPlugin, false);
+            } CARLA_SAFE_EXCEPTION("ScopedDisabler");
+        }
+        else
+        {
+            fPlugin->setEnabled(true);
+        }
     }
-
-    fPlugin->pData->masterMutex.unlock();
 }
 
 // -------------------------------------------------------------------

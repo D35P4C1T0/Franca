@@ -1307,11 +1307,28 @@ protected:
     friend class ScopedEngineEnvironmentLocker;
     friend class ScopedRunnerStopper;
     friend class PatchbayGraph;
+    friend class CarlaPlugin;
     friend struct ExternalGraph;
     friend struct RackGraph;
 
     // -------------------------------------------------------------------
     // Internal stuff
+
+    /*!
+     * Snapshot the current audio configuration and its change generations.
+     */
+    void getAudioConfigSnapshot(uint64_t& bufferSizeGen,
+                                uint64_t& sampleRateGen,
+                                uint64_t& offlineGen,
+                                uint32_t& bufferSize,
+                                double& sampleRate,
+                                bool& offline) const noexcept;
+
+    /*!
+     * Synchronize any missed audio configuration changes, enable a plugin,
+     * and optionally publish it by incrementing the engine plugin count.
+     */
+    void enablePlugin(CarlaPlugin* plugin, bool incrementPluginCount);
 
     /*!
      * Report to all plugins about buffer size change.

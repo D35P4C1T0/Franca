@@ -937,16 +937,14 @@ bool CarlaEngine::addPlugin(const BinaryType btype,
             plugin->setVolume(oldVolume, true, true);
 
         plugin->setActive(wasActive, true, true);
-        plugin->setEnabled(true);
+        enablePlugin(plugin.get(), false);
 
         callback(true, true, ENGINE_CALLBACK_RELOAD_ALL, id, 0, 0, 0, 0.0f, nullptr);
     }
     else if (! pData->loadingProject)
    #endif
     {
-        plugin->setEnabled(true);
-
-        ++pData->curPluginCount;
+        enablePlugin(plugin.get(), true);
         callback(true, true, ENGINE_CALLBACK_PLUGIN_ADDED, id, plugin->getType(), 0, 0, 0.0f, plugin->getName());
 
         if (getType() != kEngineTypeBridge)
@@ -2358,32 +2356,72 @@ const char* CarlaEngine::getOscServerPathUDP() const noexcept
 // -----------------------------------------------------------------------
 // Internal stuff
 
+void CarlaEngine::getAudioConfigSnapshot(uint64_t& bufferSizeGen,
+                                         uint64_t& sampleRateGen,
+                                         uint64_t& offlineGen,
+                                         uint32_t& bufferSize,
+                                         double& sampleRate,
+                                         bool& offline) const noexcept
+{
+    const CarlaMutexLocker cml(pData->audioConfigMutex);
+
+    bufferSizeGen = pData->bufferSizeGen;
+    sampleRateGen = pData->sampleRateGen;
+    offlineGen    = pData->offlineGen;
+    bufferSize    = pData->bufferSize;
+    sampleRate    = pData->sampleRate;
+    offline       = isOffline();
+}
+
+void CarlaEngine::enablePlugin(CarlaPlugin* const plugin, const bool incrementPluginCount)
+{
+    CARLA_SAFE_ASSERT_RETURN(plugin != nullptr,);
+
+    const CarlaMutexLocker cml(pData->audioConfigMutex);
+
+    plugin->syncAudioConfig(pData->bufferSizeGen, pData->sampleRateGen, pData->offlineGen,
+                            pData->bufferSize, pData->sampleRate, isOffline());
+
+    plugin->setEnabled(true);
+
+    if (incrementPluginCount)
+        ++pData->curPluginCount;
+}
+
 void CarlaEngine::bufferSizeChanged(const uint32_t newBufferSize)
 {
     carla_debug("CarlaEngine::bufferSizeChanged(%i)", newBufferSize);
 
-#ifndef BUILD_BRIDGE_ALTERNATIVE_ARCH
-    if (pData->options.processMode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK ||
-        pData->options.processMode == ENGINE_PROCESS_MODE_PATCHBAY)
     {
-        pData->graph.setBufferSize(newBufferSize);
-    }
+        const CarlaMutexLocker cml(pData->audioConfigMutex);
+
+        pData->bufferSize = newBufferSize;
+        ++pData->bufferSizeGen;
+
+#ifndef BUILD_BRIDGE_ALTERNATIVE_ARCH
+        if (pData->options.processMode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK ||
+            pData->options.processMode == ENGINE_PROCESS_MODE_PATCHBAY)
+        {
+            pData->graph.setBufferSize(newBufferSize);
+        }
 #endif
 
-    pData->time.updateAudioValues(newBufferSize, pData->sampleRate);
+        pData->time.updateAudioValues(newBufferSize, pData->sampleRate);
 
 #ifndef BUILD_BRIDGE
-    if (pData->options.processMode != ENGINE_PROCESS_MODE_MULTIPLE_CLIENTS)
+        if (pData->options.processMode != ENGINE_PROCESS_MODE_MULTIPLE_CLIENTS)
 #endif
-    {
-        for (uint i=0; i < pData->curPluginCount; ++i)
         {
-            if (const CarlaPluginPtr plugin = pData->plugins[i].plugin)
+            for (uint i=0; i < pData->curPluginCount; ++i)
             {
-                if (plugin->isEnabled() && plugin->tryLock(true))
+                if (const CarlaPluginPtr plugin = pData->plugins[i].plugin)
                 {
-                    plugin->bufferSizeChanged(newBufferSize);
-                    plugin->unlock();
+                    if (plugin->isEnabled() && plugin->tryLock(true))
+                    {
+                        plugin->bufferSizeChanged(newBufferSize);
+                        plugin->markBufferSizeSynced(pData->bufferSizeGen, newBufferSize);
+                        plugin->unlock();
+                    }
                 }
             }
         }
@@ -2396,28 +2434,36 @@ void CarlaEngine::sampleRateChanged(const double newSampleRate)
 {
     carla_debug("CarlaEngine::sampleRateChanged(%g)", newSampleRate);
 
-#ifndef BUILD_BRIDGE_ALTERNATIVE_ARCH
-    if (pData->options.processMode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK ||
-        pData->options.processMode == ENGINE_PROCESS_MODE_PATCHBAY)
     {
-        pData->graph.setSampleRate(newSampleRate);
-    }
+        const CarlaMutexLocker cml(pData->audioConfigMutex);
+
+        pData->sampleRate = newSampleRate;
+        ++pData->sampleRateGen;
+
+#ifndef BUILD_BRIDGE_ALTERNATIVE_ARCH
+        if (pData->options.processMode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK ||
+            pData->options.processMode == ENGINE_PROCESS_MODE_PATCHBAY)
+        {
+            pData->graph.setSampleRate(newSampleRate);
+        }
 #endif
 
-    pData->time.updateAudioValues(pData->bufferSize, newSampleRate);
+        pData->time.updateAudioValues(pData->bufferSize, newSampleRate);
 
 #ifndef BUILD_BRIDGE
-    if (pData->options.processMode != ENGINE_PROCESS_MODE_MULTIPLE_CLIENTS)
+        if (pData->options.processMode != ENGINE_PROCESS_MODE_MULTIPLE_CLIENTS)
 #endif
-    {
-        for (uint i=0; i < pData->curPluginCount; ++i)
         {
-            if (const CarlaPluginPtr plugin = pData->plugins[i].plugin)
+            for (uint i=0; i < pData->curPluginCount; ++i)
             {
-                if (plugin->isEnabled() && plugin->tryLock(true))
+                if (const CarlaPluginPtr plugin = pData->plugins[i].plugin)
                 {
-                    plugin->sampleRateChanged(newSampleRate);
-                    plugin->unlock();
+                    if (plugin->isEnabled() && plugin->tryLock(true))
+                    {
+                        plugin->sampleRateChanged(newSampleRate);
+                        plugin->markSampleRateSynced(pData->sampleRateGen, newSampleRate);
+                        plugin->unlock();
+                    }
                 }
             }
         }
@@ -2430,6 +2476,10 @@ void CarlaEngine::offlineModeChanged(const bool isOfflineNow)
 {
     carla_debug("CarlaEngine::offlineModeChanged(%s)", bool2str(isOfflineNow));
 
+    const CarlaMutexLocker cml(pData->audioConfigMutex);
+
+    ++pData->offlineGen;
+
 #ifndef BUILD_BRIDGE_ALTERNATIVE_ARCH
     if (pData->options.processMode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK ||
         pData->options.processMode == ENGINE_PROCESS_MODE_PATCHBAY)
@@ -2441,8 +2491,14 @@ void CarlaEngine::offlineModeChanged(const bool isOfflineNow)
     for (uint i=0; i < pData->curPluginCount; ++i)
     {
         if (const CarlaPluginPtr plugin = pData->plugins[i].plugin)
-            if (plugin->isEnabled())
+        {
+            if (plugin->isEnabled() && plugin->tryLock(true))
+            {
                 plugin->offlineModeChanged(isOfflineNow);
+                plugin->markOfflineModeSynced(pData->offlineGen, isOfflineNow);
+                plugin->unlock();
+            }
+        }
     }
 }
 
@@ -3396,9 +3452,7 @@ bool CarlaEngine::loadProjectInternal(water::XmlDocument& xmlDoc, const bool alw
                     plugin->setPanning(stateSave.panning, true, true);
                     plugin->setCtrlChannel(stateSave.ctrlChannel, true, true);
                     plugin->setActive(stateSave.active, true, true);
-                    plugin->setEnabled(true);
-
-                    ++pData->curPluginCount;
+                    enablePlugin(plugin.get(), true);
                     callback(true, true, ENGINE_CALLBACK_PLUGIN_ADDED, pluginId, plugin->getType(),
                              0, 0, 0.0f,
                              plugin->getName());
@@ -3457,9 +3511,7 @@ bool CarlaEngine::loadProjectInternal(water::XmlDocument& xmlDoc, const bool alw
                     plugin->setPanning(stateSave.panning, true, true);
                     plugin->setCtrlChannel(stateSave.ctrlChannel, true, true);
                     plugin->setActive(stateSave.active, true, true);
-                    plugin->setEnabled(true);
-
-                    ++pData->curPluginCount;
+                    enablePlugin(plugin.get(), true);
                     callback(true, true, ENGINE_CALLBACK_PLUGIN_ADDED, pluginId, plugin->getType(),
                              0, 0, 0.0f,
                              plugin->getName());
@@ -3601,9 +3653,7 @@ bool CarlaEngine::loadProjectInternal(water::XmlDocument& xmlDoc, const bool alw
                  *       When project is loading we do not enable the plugin right away,
                  *        as we want to load state first.
                  */
-                plugin->setEnabled(true);
-
-                ++pData->curPluginCount;
+                enablePlugin(plugin.get(), true);
                 callback(true, true, ENGINE_CALLBACK_PLUGIN_ADDED, pluginId, plugin->getType(),
                          0, 0, 0.0f,
                          plugin->getName());
@@ -3800,9 +3850,7 @@ bool CarlaEngine::loadProjectInternal(water::XmlDocument& xmlDoc, const bool alw
                      *       When project is loading we do not enable the plugin right away,
                      *        as we want to load state first.
                      */
-                    plugin->setEnabled(true);
-
-                    ++pData->curPluginCount;
+                    enablePlugin(plugin.get(), true);
                     callback(true, true, ENGINE_CALLBACK_PLUGIN_ADDED, pluginId, plugin->getType(),
                              0, 0, 0.0f,
                              plugin->getName());
