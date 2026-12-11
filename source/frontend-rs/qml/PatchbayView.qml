@@ -330,14 +330,18 @@ ColumnLayout {
 
     // Native KDE Patchbay Toolbar
     Controls.ToolBar {
+        id: routingTools
+        readonly property bool compact: width < (root.controller.show_routing_mode_toggle ? 940 : 730)
+        readonly property bool minimal: width < (root.controller.show_routing_mode_toggle ? 570 : 420)
         Layout.fillWidth: true
+        clip: true
         RowLayout {
             anchors.fill: parent
             spacing: 2
 
             Controls.ToolButton {
                 visible: root.controller.show_routing_mode_toggle
-                text: qsTr("Plugin Routing")
+                text: routingTools.compact ? qsTr("Plugin") : qsTr("Plugin Routing")
                 checkable: true
                 checked: !root.controller.external_patchbay
                 onClicked: {
@@ -347,7 +351,7 @@ ColumnLayout {
             }
             Controls.ToolButton {
                 visible: root.controller.show_routing_mode_toggle
-                text: qsTr("System Routing")
+                text: routingTools.compact ? qsTr("System") : qsTr("System Routing")
                 checkable: true
                 checked: root.controller.external_patchbay
                 onClicked: {
@@ -355,9 +359,11 @@ ColumnLayout {
                     root.controller.switch_external_patchbay(true);
                 }
             }
-            Controls.ToolSeparator { visible: root.controller.show_routing_mode_toggle }
+            Controls.ToolSeparator { visible: root.controller.show_routing_mode_toggle && !routingTools.minimal }
 
             Controls.ToolButton {
+                display: routingTools.compact ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
+                visible: !routingTools.minimal
                 text: qsTr("Refresh")
                 icon.name: "view-refresh"
                 enabled: root.controller.engine_running
@@ -366,6 +372,7 @@ ColumnLayout {
                 Controls.ToolTip.text: qsTr("Refresh Patchbay (Ctrl+R)")
             }
             Controls.ToolButton {
+                display: routingTools.compact ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
                 text: qsTr("Arrange")
                 icon.name: "view-sort-ascending"
                 enabled: root.controller.engine_running
@@ -377,28 +384,10 @@ ColumnLayout {
                 Controls.ToolTip.text: qsTr("Auto-arrange left-to-right grid (Ctrl+G)")
             }
 
-            Controls.ToolSeparator {}
+            Controls.ToolSeparator { visible: !routingTools.minimal }
 
             Controls.ToolButton {
-                text: qsTr("Undo")
-                icon.name: "edit-undo"
-                enabled: root.controller.can_undo
-                onClicked: root.controller.undo()
-                Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: root.controller.undo_label
-            }
-            Controls.ToolButton {
-                text: qsTr("Redo")
-                icon.name: "edit-redo"
-                enabled: root.controller.can_redo
-                onClicked: root.controller.redo()
-                Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: root.controller.redo_label
-            }
-
-            Controls.ToolSeparator {}
-
-            Controls.ToolButton {
+                display: routingTools.compact ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
                 text: qsTr("Auto-Fit")
                 icon.name: "zoom-fit-best"
                 onClicked: root.zoomFit()
@@ -406,27 +395,31 @@ ColumnLayout {
                 Controls.ToolTip.text: qsTr("Fit all nodes in view (Home)")
             }
             Controls.ToolButton {
+                visible: !routingTools.minimal
                 icon.name: "zoom-out"
                 onClicked: root.zoomOut()
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.text: qsTr("Zoom Out (Ctrl+-)")
             }
             Controls.Label {
+                visible: !routingTools.minimal
                 text: Math.round(root.zoom * 100) + "%"
                 opacity: 0.75
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
             }
             Controls.ToolButton {
+                visible: !routingTools.minimal
                 icon.name: "zoom-in"
                 onClicked: root.zoomIn()
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.text: qsTr("Zoom In (Ctrl++)")
             }
 
-            Controls.ToolSeparator {}
+            Item { Layout.fillWidth: true }
 
             Controls.ToolButton {
+                display: routingTools.compact ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
                 text: qsTr("Hide Unused")
                 icon.name: "view-filter"
                 checkable: true
@@ -437,6 +430,7 @@ ColumnLayout {
             }
 
             Controls.ToolButton {
+                display: routingTools.compact ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
                 text: qsTr("Find")
                 icon.name: "edit-find"
                 checkable: true
@@ -446,7 +440,6 @@ ColumnLayout {
                 Controls.ToolTip.text: qsTr("Quick search nodes and ports (Ctrl+F)")
             }
 
-            Item { Layout.fillWidth: true }
         }
     }
 

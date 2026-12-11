@@ -3,26 +3,113 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 
-Item {
+Rectangle {
     id: root
+    color: Kirigami.Theme.backgroundColor
     required property var controller
     property bool splitMode: false
     property var patchbayView: null
-    readonly property bool compactMode: width < 520
-    readonly property int meterWidth: compactMode ? Math.min(46, Math.round(width / 8)) : 62
+    readonly property bool compactMode: width < 550
+    readonly property int meterWidth: compactMode ? Math.min(46, Math.round(width / 8)) : Math.min(160, Math.round(width * 0.14))
     property var rackItems: []
     property var meterItems: []
     property var categories: []
     property int selectedPluginId: -1
 
-    TextMetrics {
-        id: unavailableLabel
-        text: qsTr("Unavailable")
-        font.family: Kirigami.Theme.smallFont.family
-        font.pointSize: Kirigami.Theme.smallFont.pointSize
-        font.bold: true
+    readonly property color accent: Kirigami.Theme.backgroundColor.hslLightness < 0.5 ? "#44d9bd" : "#08796e"
+    readonly property int rowHeight: dense.checked ? 42 : Math.max(66, Kirigami.Units.gridUnit * 3)
+    readonly property int rowPitch: rowHeight + rackList.spacing
+    readonly property bool showMix: width >= 820 && !dense.checked
+    readonly property int inset: compactMode ? 5 : 16
+
+    readonly property bool searchFocused: search.activeFocus
+
+    function findPlugin() {
+        search.forceActiveFocus();
+        search.selectAll();
+    }
+
+    function jump(next) {
+        const query = search.text.trim().toLowerCase();
+        if (!query) return;
+        const start = next ? rackItems.findIndex(slot => slot.plugin_id === selectedPluginId) + 1 : 0;
+        for (let i = 0; i < rackItems.length; ++i) {
+            const slot = rackItems[(start + i) % rackItems.length];
+            if (slot.name.toLowerCase().includes(query)) {
+                focusPlugin(slot.plugin_id);
+                pluginSelected(slot.plugin_id);
+                return;
+            }
+        }
+    }
+
+    component MixFader: ColumnLayout {
+        id: fader
+        required property int pid
+        required property int param
+        required property string title
+        required property bool supported
+        spacing: 0
+        Layout.preferredWidth: Math.min(172, root.width * 0.15)
+        RowLayout {
+            Controls.Label { text: fader.title; font: Kirigami.Theme.smallFont; opacity: 0.8 }
+            Item { Layout.fillWidth: true }
+            Controls.Label {
+                font: Kirigami.Theme.smallFont
+                text: fader.supported ? Math.round(slider.value * 100) + "%" : "—"
+            }
+        }
+        T.Slider {
+            id: slider
+            implicitHeight: 24
+            hoverEnabled: true
+            handle: Rectangle {
+                implicitWidth: 14
+                implicitHeight: 14
+                x: slider.visualPosition * (slider.width - width)
+                y: (slider.height - height) / 2
+                radius: 7
+                visible: slider.enabled
+                color: Kirigami.Theme.backgroundColor
+                border.width: slider.pressed || slider.hovered || slider.visualFocus ? 3 : 2
+                border.color: slider.visualFocus ? Kirigami.Theme.highlightColor : root.accent
+            }
+            Layout.fillWidth: true
+            implicitWidth: 80
+            enabled: fader.supported
+            background: Rectangle {
+                x: slider.handle.width / 2
+                y: (slider.height - height) / 2
+                width: slider.availableWidth - slider.handle.width
+                height: 5
+                radius: 3
+                color: Qt.alpha(Kirigami.Theme.textColor, 0.14)
+                Rectangle {
+                    height: parent.height
+                    width: slider.visualPosition * parent.width
+                    radius: 3
+                    color: root.accent
+                }
+            }
+            Accessible.name: fader.title
+            to: fader.param === -3 ? 1 : 1.27
+            onMoved: root.controller.set_internal_param(fader.pid, fader.param, value)
+            Binding {
+                target: slider
+                property: "value"
+                when: !slider.pressed
+                restoreMode: Binding.RestoreNone
+                value: {
+                    if (!fader.visible || !fader.supported) return 0;
+                    // Re-read after editor changes, macros and history navigation.
+                    const revision = root.controller.plugin_edit_revision;
+                    return root.controller.mix_value(fader.pid, fader.param);
+                }
+            }
+        }
     }
 
     // Drag-to-reorder state
@@ -34,7 +121,7 @@ Item {
         var pt = item.mapToItem(rackList, mx, my);
         var count = root.rackItems.length;
         if (count <= 0) return -1;
-        var idx = Math.floor((pt.y + rackList.contentY) / 41);
+        var idx = Math.floor((pt.y + rackList.contentY - rackList.originY) / rowPitch);
         return Math.max(0, Math.min(count - 1, idx));
     }
 
@@ -70,11 +157,11 @@ Item {
         selectedPluginId = pid;
         for (var i = 0; i < rackItems.length; i++) {
             if (rackItems[i].plugin_id === pid) {
-                var rowY = i * 41;
+                var rowY = rackList.originY + i * rowPitch;
                 var viewH = rackList.height;
-                var maxY = Math.max(0, rackList.contentHeight - viewH);
-                var targetY = Math.max(0, Math.min(maxY, rowY - (viewH - 41) * 0.5));
-                if (rowY < rackList.contentY || rowY + 41 > rackList.contentY + viewH) {
+                var maxY = rackList.originY + Math.max(0, rackList.contentHeight - viewH);
+                var targetY = Math.max(rackList.originY, Math.min(maxY, rowY - (viewH - rowHeight) * 0.5));
+                if (rowY < rackList.contentY || rowY + rowHeight > rackList.contentY + viewH) {
                     smoothScrollAnim.stop();
                     smoothScrollAnim.to = targetY;
                     smoothScrollAnim.start();
@@ -126,41 +213,60 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Compact pane header when docked in Split View
-        Controls.ToolBar {
-            visible: root.splitMode
+        RowLayout {
             Layout.fillWidth: true
-            RowLayout {
-                anchors.fill: parent
-                spacing: 4
-                Controls.Label {
-                    Layout.leftMargin: 6
-                    font.bold: true
-                    text: root.rackItems.length === 1
-                        ? qsTr("Rack (1)")
-                        : qsTr("Rack (%1)").arg(root.rackItems.length)
-                }
-                Item { Layout.fillWidth: true }
-                Controls.ToolButton {
-                    icon.name: "list-add"
-                    enabled: root.controller.engine_running
-                    onClicked: root.openAddPlugin()
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: qsTr("Add Plugin (Ctrl+P)")
-                }
-                Controls.ToolButton {
-                    icon.name: "view-preview"
-                    checkable: true
-                    checked: root.controller.split_minimap_dock !== 0
-                    onClicked: {
-                        var next = root.controller.split_minimap_dock === 0 ? 2 : 0;
-                        root.controller.apply_split_minimap_dock(next);
-                    }
-                    Controls.ToolTip.visible: hovered
-                    Controls.ToolTip.text: root.controller.split_minimap_dock === 0
-                        ? qsTr("Show docked patchbay minimap")
-                        : qsTr("Hide docked patchbay minimap")
-                }
+            Layout.margins: root.inset
+            spacing: root.compactMode ? 2 : 8
+            Kirigami.Heading {
+                level: 2
+                text: qsTr("Rack")
+            }
+            Controls.Label {
+                visible: root.rackItems.length > 0
+                text: root.compactMode ? root.rackItems.length
+                    : qsTr("%1 of %2 active").arg(root.rackItems.filter(slot => slot.active).length).arg(root.rackItems.length)
+                opacity: 0.72
+            }
+            Item { Layout.fillWidth: true }
+            Controls.TextField {
+                id: search
+                visible: (!root.compactMode || !root.splitMode) && root.rackItems.length > 0
+                Layout.preferredWidth: 210
+                Layout.minimumWidth: 80
+                placeholderText: root.splitMode ? qsTr("Find plugin") : qsTr("Find plugin  ·  Ctrl+F")
+                onTextEdited: root.jump(false)
+                onVisibleChanged: if (!visible) clear()
+                onAccepted: root.jump(true)
+                Keys.onEscapePressed: { clear(); root.forceActiveFocus(); }
+                Controls.ToolTip.visible: activeFocus && text.trim().length > 0
+                    && !root.rackItems.some(slot => slot.name.toLowerCase().includes(text.trim().toLowerCase()))
+                Controls.ToolTip.text: qsTr("No matching plugins")
+            }
+            Controls.ToolButton {
+                id: dense
+                text: root.compactMode ? qsTr("Compact rows") : qsTr("Compact")
+                icon.name: "view-list-text"
+                display: root.compactMode ? Controls.AbstractButton.IconOnly : Controls.AbstractButton.TextBesideIcon
+                checkable: true
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: text
+            }
+            Controls.ToolButton {
+                visible: root.splitMode
+                icon.name: "view-preview"
+                checkable: true
+                checked: root.controller.split_minimap_dock !== 0
+                onClicked: root.controller.apply_split_minimap_dock(checked ? 2 : 0)
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: qsTr("Toggle docked minimap")
+            }
+            Controls.ToolButton {
+                visible: root.splitMode
+                icon.name: "list-add"
+                enabled: root.controller.engine_running
+                onClicked: root.openAddPlugin()
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: qsTr("Add Plugin (Ctrl+P)")
             }
         }
 
@@ -196,299 +302,299 @@ Item {
                 anchors.centerIn: parent
                 width: parent.width - 32
                 visible: root.rackItems.length === 0
-                text: qsTr("No plugins loaded in the rack")
-                explanation: qsTr("Add audio or MIDI plugins to start processing.")
-                icon.name: "audio-card"
+                text: root.controller.engine_running ? qsTr("Your rack is empty") : qsTr("Audio is stopped")
+                explanation: root.controller.engine_running
+                    ? qsTr("Add a plugin with Ctrl+P or drop a project here.")
+                    : qsTr("Start the engine to load a project or add plugins.")
+                icon.source: "qrc:/franca.png"
                 helpfulAction: Kirigami.Action {
-                    text: qsTr("Add Plugin…")
-                    icon.name: "list-add"
-                    enabled: root.controller.engine_running
-                    onTriggered: root.openAddPlugin()
+                    text: root.controller.engine_running ? qsTr("Add Plugin…") : qsTr("Start Audio")
+                    icon.name: root.controller.engine_running ? "list-add" : "media-playback-start"
+                    onTriggered: root.controller.engine_running ? root.openAddPlugin() : root.controller.start_engine()
                 }
             }
 
             Controls.ScrollView {
                 anchors.fill: parent
+                anchors.leftMargin: root.inset
+                anchors.rightMargin: root.inset
                 visible: root.rackItems.length > 0
                 clip: true
 
                 ListView {
                     id: rackList
-            model: root.rackItems
-            spacing: 1
-            clip: true
-            interactive: root.dragSourceIdx < 0
-            boundsBehavior: Flickable.StopAtBounds
+                    model: root.rackItems
+                    spacing: dense.checked ? 2 : 6
+                    clip: true
+                    interactive: root.dragSourceIdx < 0
+                    boundsBehavior: Flickable.StopAtBounds
 
-            delegate: Item {
-                id: rowItem
-                required property var modelData
-                required property int index
+                    delegate: Item {
+                        id: rowItem
+                        required property var modelData
+                        required property int index
 
-                readonly property int pid: modelData.plugin_id
-                readonly property bool isActive: !!modelData.active
-                readonly property bool isSelected: root.selectedPluginId === pid
-                readonly property bool isUnavailable: !!modelData.unavailable_error
-                readonly property bool isDraggingThis: root.dragActive && root.dragSourceIdx === rowItem.index
-                readonly property var meter: (index < root.meterItems.length) ? root.meterItems[index] : null
-                readonly property string catColor: modelData.category_color || ""
+                        readonly property int pid: modelData.plugin_id
+                        readonly property bool isActive: !!modelData.active
+                        readonly property bool isSelected: root.selectedPluginId === pid
+                        readonly property bool isUnavailable: !!modelData.unavailable_error
+                        readonly property bool isDraggingThis: root.dragActive && root.dragSourceIdx === rowItem.index
+                        readonly property var meter: (index < root.meterItems.length) ? root.meterItems[index] : null
+                        readonly property string catColor: modelData.category_color || ""
 
-                width: ListView.view.width
-                height: 40
-                opacity: isDraggingThis ? 0.55 : 1.0
+                        width: ListView.view.width
+                        height: root.rowHeight
+                        opacity: isDraggingThis ? 0.55 : 1.0
 
-                // Alternating base + selection + bypassed dim + category tint + 5px left category accent bar
-                Rectangle {
-                    anchors.fill: parent
-                    color: rowItem.isSelected
-                        ? Kirigami.Theme.highlightColor
-                        : (rowItem.index % 2 === 1 ? Kirigami.Theme.alternateBackgroundColor : Kirigami.Theme.backgroundColor)
-                    opacity: rowItem.isSelected ? (rowItem.isActive ? 0.30 : 0.16) : 1.0
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    visible: !rowItem.isActive && !rowItem.isSelected
-                    color: Kirigami.Theme.disabledTextColor
-                    opacity: 0.10
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    visible: rowItem.catColor.length > 0 && !rowItem.isSelected && rowItem.isActive
-                    color: rowItem.catColor.length > 0 ? rowItem.catColor : "transparent"
-                    opacity: 0.10
-                }
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: 5
-                    visible: rowItem.catColor.length > 0
-                    color: rowItem.isActive
-                        ? (rowItem.catColor.length > 0 ? rowItem.catColor : "transparent")
-                        : Kirigami.Theme.disabledTextColor
-                    opacity: rowItem.isActive ? 1.0 : 0.45
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    color: "transparent"
-                    border.width: rowItem.isSelected ? 1 : 0
-                    border.color: Kirigami.Theme.highlightColor
-                }
-
-                // Drop indicator line during drag-to-reorder
-                Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: 3
-                    color: Kirigami.Theme.highlightColor
-                    z: 20
-                    visible: root.dragActive && root.dragSourceIdx >= 0 && root.dragTargetIdx === rowItem.index && root.dragSourceIdx !== rowItem.index
-                    y: root.dragTargetIdx > root.dragSourceIdx ? parent.height - 2 : 0
-                }
-
-                // Click, Double-click & Right-click handler (drag-to-reorder is restricted to the grip handle)
-                MouseArea {
-                    id: rowMouse
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-
-                    onPressed: function(mouse) {
-                        root.selectedPluginId = rowItem.pid;
-                    }
-                    onClicked: function(mouse) {
-                        root.selectedPluginId = rowItem.pid;
-                        root.pluginSelected(rowItem.pid);
-                        if (mouse.button === Qt.RightButton) {
-                            ctxMenu.openFor(rowItem.modelData, rowItem.index);
-                        }
-                    }
-                    onDoubleClicked: function(mouse) {
-                        if (mouse.button === Qt.LeftButton && !rowItem.isUnavailable) {
-                            root.openPluginEdit(rowItem.pid);
-                        }
-                    }
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: root.compactMode ? 8 : 11
-                    anchors.rightMargin: root.compactMode ? 6 : 8
-                    spacing: root.compactMode ? 2 : 6
-
-                    // 1. Drag handle (immediate drag on press)
-                    Item {
-                        Layout.preferredWidth: root.compactMode ? 16 : 20
-                        Layout.fillHeight: true
-
-                        Controls.Label {
-                            id: gripLabel
-                            anchors.centerIn: parent
-                            text: "⠿"
-                            color: rowItem.isActive ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
-                            opacity: gripMouse.containsMouse ? 0.95 : (rowItem.isActive ? 0.6 : 0.35)
-                            font.pixelSize: 16
-                        }
-
-                        Controls.ToolTip.visible: gripMouse.containsMouse && !root.dragActive
-                        Controls.ToolTip.text: qsTr("Drag to reorder")
-
-                        MouseArea {
-                            id: gripMouse
+                        Rectangle {
                             anchors.fill: parent
+                            radius: 7
+                            color: rowItem.isSelected ? Qt.alpha(Kirigami.Theme.highlightColor, 0.14)
+                                : Qt.alpha(Kirigami.Theme.textColor, rowMouse.containsMouse ? 0.075 : 0.035)
+                            border.color: rowItem.isSelected ? Kirigami.Theme.highlightColor : Qt.alpha(Kirigami.Theme.textColor, 0.12)
+                        }
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 4
+                            radius: 2
+                            height: parent.height - 16
+                            visible: rowItem.catColor.length > 0
+                            color: rowItem.isActive ? (rowItem.catColor || "transparent") : Kirigami.Theme.disabledTextColor
+                        }
+
+                        // Drop indicator line during drag-to-reorder
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: 3
+                            color: Kirigami.Theme.highlightColor
+                            z: 20
+                            visible: root.dragActive && root.dragSourceIdx >= 0 && root.dragTargetIdx === rowItem.index && root.dragSourceIdx !== rowItem.index
+                            y: root.dragTargetIdx > root.dragSourceIdx ? parent.height - 2 : 0
+                        }
+
+                        // Click, Double-click & Right-click handler (drag-to-reorder is restricted to the grip handle)
+                        MouseArea {
+                            id: rowMouse
                             hoverEnabled: true
-                            preventStealing: true
-                            cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            onPressed: {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+
+                            onPressed: function(mouse) {
                                 root.selectedPluginId = rowItem.pid;
-                                if (root.rackItems.length > 1) {
-                                    root.dragSourceIdx = rowItem.index;
-                                    root.dragTargetIdx = rowItem.index;
-                                    root.dragActive = true;
+                            }
+                            onClicked: function(mouse) {
+                                root.selectedPluginId = rowItem.pid;
+                                root.pluginSelected(rowItem.pid);
+                                if (mouse.button === Qt.RightButton) {
+                                    ctxMenu.openFor(rowItem.modelData, rowItem.index);
                                 }
                             }
-                            onPositionChanged: function(mouse) {
-                                if (!pressed || root.dragSourceIdx !== rowItem.index) return;
-                                root.dragTargetIdx = root.computeDropIndex(gripMouse, mouse.x, mouse.y);
-                            }
-                            onReleased: {
-                                if (root.dragSourceIdx === rowItem.index) {
-                                    root.finishDrag();
-                                }
-                            }
-                            onCanceled: {
-                                if (root.dragSourceIdx === rowItem.index) {
-                                    root.cancelDrag();
+                            onDoubleClicked: function(mouse) {
+                                if (mouse.button === Qt.LeftButton && !rowItem.isUnavailable) {
+                                    root.openPluginEdit(rowItem.pid);
                                 }
                             }
                         }
-                    }
 
-                    // 2. Active / Bypass CheckBox
-                    Controls.CheckBox {
-                        enabled: !rowItem.isUnavailable
-                        checked: !!rowItem.modelData.active
-                        onToggled: root.controller.set_plugin_active(rowItem.pid, checked)
-                        Controls.ToolTip.visible: hovered
-                        Controls.ToolTip.text: rowItem.modelData.active ? qsTr("Bypass effect") : qsTr("Enable effect")
-                    }
-
-                    // 3. Plugin Name column (shrink before the controls and meters)
-                    Controls.Label {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 220
-                        Layout.minimumWidth: 0
-                        Layout.maximumWidth: root.compactMode ? 9999 : 220
-                        text: rowItem.modelData.name
-                        elide: Text.ElideRight
-                        font.bold: rowItem.isSelected
-                        color: rowItem.isUnavailable ? Kirigami.Theme.negativeTextColor
-                            : (rowItem.isActive ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor)
-                        opacity: rowItem.isActive || rowItem.isUnavailable ? 1.0 : 0.72
-                        Controls.ToolTip.visible: nameHover.containsMouse
-                        Controls.ToolTip.text: rowItem.modelData.name + " [" + rowItem.modelData.format + "]"
-                            + (rowItem.isUnavailable ? "\n" + rowItem.modelData.unavailable_error : "")
-                        MouseArea {
-                            id: nameHover
+                        RowLayout {
                             anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.NoButton
-                        }
-                    }
+                            anchors.leftMargin: root.compactMode ? 8 : 11
+                            anchors.rightMargin: root.compactMode ? 6 : 8
+                            spacing: root.compactMode ? 2 : 6
 
-                    // 4. Aligned button column right next to plugin name: [Editor] [Parameters] [⋯]
-                    Controls.ToolButton {
-                        icon.name: "window-new"
-                        enabled: !!rowItem.modelData.has_custom_ui && !rowItem.isUnavailable
-                        checkable: true
-                        checked: !!rowItem.modelData.custom_ui_visible
-                        opacity: rowItem.isActive ? 1.0 : 0.45
-                        onClicked: root.controller.toggle_custom_ui(rowItem.pid)
-                        Controls.ToolTip.visible: hovered
-                        Controls.ToolTip.text: rowItem.modelData.custom_ui_failed
-                            ? qsTr("Editor failed. See Logs for details.")
-                            : qsTr("Plugin Editor")
-                    }
+                            // Drag handle
+                            Item {
+                                Layout.preferredWidth: root.compactMode ? 16 : 20
+                                Layout.fillHeight: true
 
-                    Controls.ToolButton {
-                        icon.name: "view-media-equalizer"
-                        enabled: !rowItem.isUnavailable
-                        opacity: rowItem.isActive ? 1.0 : 0.45
-                        onClicked: root.openPluginEdit(rowItem.pid)
-                        Controls.ToolTip.visible: hovered
-                        Controls.ToolTip.text: qsTr("Parameters")
-                    }
+                                Controls.Label {
+                                    id: gripLabel
+                                    anchors.centerIn: parent
+                                    text: "⠿"
+                                    color: rowItem.isActive ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                                    opacity: gripMouse.containsMouse ? 0.95 : (rowItem.isActive ? 0.6 : 0.35)
+                                    font.pixelSize: 16
+                                }
 
-                    Controls.ToolButton {
-                        icon.name: "application-menu"
-                        opacity: rowItem.isActive ? 1.0 : 0.45
-                        onClicked: ctxMenu.openFor(rowItem.modelData, rowItem.index)
-                        Controls.ToolTip.visible: hovered
-                        Controls.ToolTip.text: qsTr("Plugin actions")
-                    }
+                                Controls.ToolTip.visible: gripMouse.containsMouse && !root.dragActive
+                                Controls.ToolTip.text: qsTr("Drag to reorder")
 
-                    // Flexible spacer (full width mode only; in compact mode the name column fills)
-                    Item {
-                        visible: !root.compactMode
-                        Layout.fillWidth: !root.compactMode
-                    }
+                                MouseArea {
+                                    id: gripMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    preventStealing: true
+                                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                    onPressed: {
+                                        root.selectedPluginId = rowItem.pid;
+                                        if (root.rackItems.length > 1) {
+                                            root.dragSourceIdx = rowItem.index;
+                                            root.dragTargetIdx = rowItem.index;
+                                            root.dragActive = true;
+                                        }
+                                    }
+                                    onPositionChanged: function(mouse) {
+                                        if (!pressed || root.dragSourceIdx !== rowItem.index) return;
+                                        root.dragTargetIdx = root.computeDropIndex(gripMouse, mouse.x, mouse.y);
+                                    }
+                                    onReleased: {
+                                        if (root.dragSourceIdx === rowItem.index) {
+                                            root.finishDrag();
+                                        }
+                                    }
+                                    onCanceled: {
+                                        if (root.dragSourceIdx === rowItem.index) {
+                                            root.cancelDrag();
+                                        }
+                                    }
+                                }
+                            }
 
-                    // 5. Format / Unavailable label (shown in the name tooltip when compact)
-                    Controls.Label {
-                        visible: !root.compactMode
-                        Layout.preferredWidth: Math.max(82, Math.ceil(unavailableLabel.advanceWidth))
-                        horizontalAlignment: Text.AlignRight
-                        elide: Text.ElideRight
-                        text: rowItem.isUnavailable ? unavailableLabel.text : rowItem.modelData.format
-                        color: rowItem.isUnavailable ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.disabledTextColor
-                        opacity: (rowItem.isActive || rowItem.isUnavailable) ? 1.0 : 0.55
-                        font.bold: rowItem.isUnavailable
-                        font.pointSize: Kirigami.Theme.smallFont.pointSize
-                        Controls.ToolTip.visible: rowItem.isUnavailable && fmtHover.containsMouse
-                        Controls.ToolTip.text: rowItem.modelData.unavailable_error || ""
-                        MouseArea {
-                            id: fmtHover
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.NoButton
-                        }
-                    }
+                            Controls.Label {
+                                visible: !root.compactMode
+                                Layout.preferredWidth: 28
+                                text: String(rowItem.index + 1).padStart(2, "0")
+                                opacity: 0.6
+                            }
+                            Controls.ToolButton {
+                                icon.name: "system-shutdown"
+                                checkable: true
+                                checked: rowItem.isActive
+                                icon.color: rowItem.isActive
+                                    ? root.accent
+                                    : Kirigami.Theme.disabledTextColor
+                                enabled: !rowItem.isUnavailable
+                                text: rowItem.isActive ? qsTr("Bypass effect") : qsTr("Enable effect")
+                                display: Controls.AbstractButton.IconOnly
+                                onClicked: root.controller.set_plugin_active(rowItem.pid, !rowItem.isActive)
+                                Controls.ToolTip.visible: hovered
+                                Controls.ToolTip.text: text
+                            }
 
-                    // 6. Yellow repeated-clip warning triangle
-                    ClipWarning {
-                        active: rowItem.meter ? !!rowItem.meter.clip_warning : false
-                        onDismissed: root.controller.dismiss_clip_warning(rowItem.pid)
-                    }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: 240
+                                spacing: 2
+                                Controls.Label {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: rowItem.modelData.name
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    font.bold: rowItem.isActive || rowItem.isSelected
+                                    color: rowItem.isUnavailable ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                                    opacity: rowItem.isActive || rowItem.isUnavailable ? 1 : 0.6
+                                    Controls.ToolTip.visible: nameHover.hovered
+                                    Controls.ToolTip.text: text + " [" + rowItem.modelData.format + "]"
+                                        + (rowItem.isUnavailable ? "\n" + rowItem.modelData.unavailable_error : "")
+                                    HoverHandler { id: nameHover }
+                                }
+                                Controls.Label {
+                                    visible: !dense.checked
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    elide: Text.ElideRight
+                                    font: Kirigami.Theme.smallFont
+                                    opacity: 0.75
+                                    text: rowItem.isUnavailable ? qsTr("Unavailable")
+                                        : (rowItem.isActive ? "" : qsTr("Bypassed") + "  ·  ") + rowItem.modelData.format
+                                    color: rowItem.isUnavailable ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                                }
+                            }
 
-                    // 7. Stacked Input (green) & Output (blue) peak meters
-                    ColumnLayout {
-                        spacing: 3
-                        opacity: rowItem.isActive ? 1.0 : 0.35
-                        PeakMeter {
-                            Layout.preferredWidth: root.meterWidth
-                            Layout.preferredHeight: 12
-                            channels: rowItem.modelData.in_channels || 0
-                            baseColor: "#4ADE80"
-                            levelL: rowItem.meter ? rowItem.meter.in_l : 0.0
-                            levelR: rowItem.meter ? rowItem.meter.in_r : 0.0
-                            clipL: rowItem.meter ? !!rowItem.meter.in_clip_l : false
-                            clipR: rowItem.meter ? !!rowItem.meter.in_clip_r : false
-                            tooltipText: qsTr("Input level")
-                        }
-                        PeakMeter {
-                            Layout.preferredWidth: root.meterWidth
-                            Layout.preferredHeight: 12
-                            channels: rowItem.modelData.out_channels || 0
-                            baseColor: "#38BDF8"
-                            levelL: rowItem.meter ? rowItem.meter.out_l : 0.0
-                            levelR: rowItem.meter ? rowItem.meter.out_r : 0.0
-                            clipL: rowItem.meter ? !!rowItem.meter.out_clip_l : false
-                            clipR: rowItem.meter ? !!rowItem.meter.out_clip_r : false
-                            tooltipText: qsTr("Output level")
+                            MixFader {
+                                visible: root.showMix
+                                pid: rowItem.pid
+                                param: -3
+                                title: qsTr("Wet")
+                                supported: !!rowItem.modelData.can_drywet && !rowItem.isUnavailable
+                            }
+                            MixFader {
+                                visible: root.showMix
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                pid: rowItem.pid
+                                param: -4
+                                title: qsTr("Volume")
+                                supported: !!rowItem.modelData.can_volume && !rowItem.isUnavailable
+                            }
+
+                            // Repeated-clip warning
+                            ClipWarning {
+                                active: rowItem.meter ? !!rowItem.meter.clip_warning : false
+                                onDismissed: root.controller.dismiss_clip_warning(rowItem.pid)
+                            }
+
+                            ColumnLayout {
+                                visible: !root.compactMode
+                                spacing: 2
+                                Controls.Label { text: qsTr("IN"); font: Kirigami.Theme.smallFont; opacity: 0.7 }
+                                Controls.Label { text: qsTr("OUT"); font: Kirigami.Theme.smallFont; opacity: 0.7 }
+                            }
+                            // Input and output peak meters
+                            ColumnLayout {
+                                spacing: 3
+                                opacity: rowItem.isActive ? 1.0 : 0.35
+                                PeakMeter {
+                                    Layout.preferredWidth: root.meterWidth
+                                    Layout.preferredHeight: 12
+                                    channels: rowItem.modelData.in_channels || 0
+                                    baseColor: "#4ADE80"
+                                    levelL: rowItem.meter ? rowItem.meter.in_l : 0.0
+                                    levelR: rowItem.meter ? rowItem.meter.in_r : 0.0
+                                    clipL: rowItem.meter ? !!rowItem.meter.in_clip_l : false
+                                    clipR: rowItem.meter ? !!rowItem.meter.in_clip_r : false
+                                    tooltipText: qsTr("Input level")
+                                }
+                                PeakMeter {
+                                    Layout.preferredWidth: root.meterWidth
+                                    Layout.preferredHeight: 12
+                                    channels: rowItem.modelData.out_channels || 0
+                                    baseColor: "#38BDF8"
+                                    levelL: rowItem.meter ? rowItem.meter.out_l : 0.0
+                                    levelR: rowItem.meter ? rowItem.meter.out_r : 0.0
+                                    clipL: rowItem.meter ? !!rowItem.meter.out_clip_l : false
+                                    clipR: rowItem.meter ? !!rowItem.meter.out_clip_r : false
+                                    tooltipText: qsTr("Output level")
+                                }
+                            }
+                            // Editor, parameters and plugin menu
+                            Controls.ToolButton {
+                                visible: root.width >= 360
+                                icon.name: "window-new"
+                                enabled: !!rowItem.modelData.has_custom_ui && !rowItem.isUnavailable
+                                checkable: true
+                                checked: !!rowItem.modelData.custom_ui_visible
+                                opacity: rowItem.isActive ? 1.0 : 0.45
+                                onClicked: root.controller.toggle_custom_ui(rowItem.pid)
+                                Controls.ToolTip.visible: hovered
+                                Controls.ToolTip.text: rowItem.modelData.custom_ui_failed
+                                    ? qsTr("Editor failed. See Logs for details.")
+                                    : qsTr("Plugin Editor")
+                            }
+
+                            Controls.ToolButton {
+                                visible: root.width >= 310
+                                icon.name: "view-media-equalizer"
+                                enabled: !rowItem.isUnavailable
+                                opacity: rowItem.isActive ? 1.0 : 0.45
+                                onClicked: root.openPluginEdit(rowItem.pid)
+                                Controls.ToolTip.visible: hovered
+                                Controls.ToolTip.text: qsTr("Parameters")
+                            }
+
+                            Controls.ToolButton {
+                                icon.name: "application-menu"
+                                opacity: rowItem.isActive ? 1.0 : 0.45
+                                onClicked: ctxMenu.openFor(rowItem.modelData, rowItem.index)
+                                Controls.ToolTip.visible: hovered
+                                Controls.ToolTip.text: qsTr("Plugin actions")
+                            }
                         }
                     }
                 }
-            }
-        }
             }
         }
 

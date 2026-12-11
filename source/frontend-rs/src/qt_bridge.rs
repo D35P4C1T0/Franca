@@ -182,6 +182,8 @@ pub mod qobject {
         #[qinvokable]
         fn get_plugin_edit_json(self: &FrancaController, plugin_id: i32) -> QString;
         #[qinvokable]
+        fn mix_value(self: &FrancaController, plugin_id: i32, param_id: i32) -> f32;
+        #[qinvokable]
         fn set_internal_param(self: Pin<&mut FrancaController>, plugin_id: i32, param_id: i32, value: f32);
         #[qinvokable]
         fn set_ctrl_channel(self: Pin<&mut FrancaController>, plugin_id: i32, channel: i32);
@@ -1310,6 +1312,17 @@ impl qobject::FrancaController {
             return QString::from("{}");
         }
         QString::from(&self.rust().core.plugin_edit_json(plugin_id as u32))
+    }
+
+    // Rack faders only need one scalar, even for plugins with thousands of parameters.
+    pub fn mix_value(&self, plugin_id: i32, param_id: i32) -> f32 {
+        let core = &self.rust().core;
+        if let (Some(host), Some(slot)) = (&core.host, core.slots.get(plugin_id as usize)) {
+            if slot.unavailable_error.is_none() && matches!(param_id, PARAMETER_DRYWET | PARAMETER_VOLUME) {
+                return host.get_internal_parameter_value(slot.plugin_id, param_id);
+            }
+        }
+        1.0
     }
 
     pub fn set_internal_param(mut self: Pin<&mut Self>, plugin_id: i32, param_id: i32, value: f32) {

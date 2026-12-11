@@ -548,6 +548,64 @@ Item {{
 }}
 ''')
 
+    def test_rack_search_mix_and_density(self):
+        self._run_qml("""
+import QtQuick
+import QtQuick.Controls as Controls
+import "QML_DIR" as FrancaQml
+
+Controls.ApplicationWindow {
+    visible: true
+    width: 1000; height: 500
+    QtObject {
+        id: ctrl
+        property bool engine_running: true
+        property bool export_lv2_enabled: false
+        property int split_minimap_dock: 0
+        property int plugin_edit_revision: 0
+        property string categories_json: "[]"
+        property string meters_json: "{}"
+        property string rack_json: JSON.stringify([2, 5].map(pid => ({
+            plugin_id: pid, name: "Gain " + pid, format: "Internal",
+            active: true, can_drywet: true, can_volume: true
+        })))
+        function mix_value(pid, param) { return param === -3 ? 0.75 : 1; }
+    }
+    FrancaQml.RackView { id: rack; anchors.fill: parent; controller: ctrl }
+    function find(item, predicate) {
+        if (predicate(item)) return item;
+        for (const child of item.children) {
+            const result = find(child, predicate);
+            if (result) return result;
+        }
+        return null;
+    }
+    Timer {
+        interval: 150; running: true
+        onTriggered: {
+            const search = find(rack, item => item.placeholderText !== undefined);
+            const compact = find(rack, item => item.text === "Compact");
+            const wet = find(rack, item => item.text === "75%" && item.visible);
+            if (!search || !compact || !wet) {
+                console.log("FAIL: missing rack controls"); Qt.quit(); return;
+            }
+            search.text = "GAIN";
+            search.textEdited();
+            if (rack.selectedPluginId !== 2) console.log("FAIL: first match");
+            search.accepted();
+            if (rack.selectedPluginId !== 5) console.log("FAIL: next match");
+            search.accepted();
+            if (rack.selectedPluginId !== 2) console.log("FAIL: wrap search");
+            const pitch = rack.rowPitch;
+            compact.checked = true;
+            if (rack.rowPitch >= pitch || wet.visible) console.log("FAIL: compact layout");
+            console.log("ALL_CHECKS_PASSED");
+            Qt.quit();
+        }
+    }
+}
+""".replace("QML_DIR", QML_DIR.as_uri()))
+
     def test_rack_peak_meters_visible_in_narrow_split_view(self):
         """Regression for 694a30b10: rack peak meters must stay visible in narrow Split View."""
         qml_uri = QML_DIR.as_uri()

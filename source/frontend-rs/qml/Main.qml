@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 import org.franca.app 1.0
 
@@ -15,11 +16,19 @@ Controls.ApplicationWindow {
     minimumHeight: 500
     title: ctrl.window_title
 
+    property int currentPage: 0
+
+    function showWorkspace(page, split) {
+        if (ctrl.split_view !== split)
+            ctrl.set_layout_toggle("split_view", split);
+        currentPage = page;
+    }
+
     property bool forceClose: false
     property bool syncGuard: false
-    readonly property bool logsTabActive: ctrl.show_logs && mainTabs.currentIndex === 2
-    readonly property bool rackVisible: !logsTabActive && (ctrl.split_view || mainTabs.currentIndex === 0)
-    readonly property bool patchbayVisible: !logsTabActive && (ctrl.split_view || mainTabs.currentIndex === 1)
+    readonly property bool logsTabActive: ctrl.show_logs && mainWindow.currentPage === 2
+    readonly property bool rackVisible: !logsTabActive && (ctrl.split_view || mainWindow.currentPage === 0)
+    readonly property bool patchbayVisible: !logsTabActive && (ctrl.split_view || mainWindow.currentPage === 1)
 
     function loadFiles(paths) {
         while (paths.length) {
@@ -36,7 +45,7 @@ Controls.ApplicationWindow {
     }
 
     function capturePreparePatchbay() {
-        mainTabs.currentIndex = 1;
+        mainWindow.currentPage = 1;
         ctrl.refresh_patchbay();
         ctrl.arrange_patchbay();
         patchbayView.zoomFit();
@@ -60,9 +69,9 @@ Controls.ApplicationWindow {
         }
         onIpc_ui_action: function(action, payload) {
             if (action === "view.tab") {
-                if (payload === "rack") mainTabs.currentIndex = 0;
-                else if (payload === "patchbay") mainTabs.currentIndex = ctrl.split_view ? 0 : 1;
-                else if (payload === "logs" && ctrl.show_logs) mainTabs.currentIndex = 2;
+                if (payload === "rack") mainWindow.currentPage = 0;
+                else if (payload === "patchbay") mainWindow.currentPage = ctrl.split_view ? 0 : 1;
+                else if (payload === "logs" && ctrl.show_logs) mainWindow.currentPage = 2;
             } else if (action === "canvas.zoom") {
                 if (payload === "fit") patchbayView.zoomFit();
                 else if (payload === "reset") patchbayView.zoomReset();
@@ -90,14 +99,15 @@ Controls.ApplicationWindow {
         }
         onFocus_patchbay_requested: {
             if (!ctrl.split_view) {
-                mainTabs.currentIndex = 1;
-            } else if (mainTabs.currentIndex === 2) {
-                mainTabs.currentIndex = 0;
+                mainWindow.currentPage = 1;
+            } else if (mainWindow.currentPage === 2) {
+                mainWindow.currentPage = 0;
             }
         }
+        onShow_logsChanged: { if (!ctrl.show_logs && mainWindow.currentPage === 2) mainWindow.currentPage = 0; }
         onSplit_viewChanged: {
-            if (ctrl.split_view && mainTabs.currentIndex === 1) {
-                mainTabs.currentIndex = 0;
+            if (ctrl.split_view && mainWindow.currentPage === 1) {
+                mainWindow.currentPage = 0;
             }
         }
         onSelected_patchbay_plugin_idChanged: {
@@ -141,6 +151,10 @@ Controls.ApplicationWindow {
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Y"]; enabled: ctrl.can_redo; onActivated: ctrl.redo() }
     Shortcut { sequence: "Ctrl+P"; enabled: ctrl.engine_running; onActivated: addPluginDlg.openForAdd() }
     Shortcut { sequence: "Ctrl+\\"; onActivated: ctrl.set_layout_toggle("split_view", !ctrl.split_view) }
+    Shortcut { sequence: "Alt+1"; onActivated: mainWindow.showWorkspace(0, false) }
+    Shortcut { sequence: "Alt+2"; onActivated: mainWindow.showWorkspace(1, false) }
+    Shortcut { sequence: "Alt+3"; onActivated: mainWindow.showWorkspace(0, true) }
+    Shortcut { sequence: "Ctrl+F"; enabled: mainWindow.rackVisible && !ctrl.split_view; onActivated: rackView.findPlugin() }
     Shortcut { sequence: "Ctrl+F"; enabled: mainWindow.patchbayVisible; onActivated: patchbayView.openSearch() }
     Shortcut { sequence: "Ctrl+G"; enabled: ctrl.engine_running && mainWindow.patchbayVisible; onActivated: { ctrl.arrange_patchbay(); patchbayView.zoomFit(); } }
     Shortcut { sequences: ["Ctrl+R", "F5"]; enabled: ctrl.engine_running && mainWindow.patchbayVisible; onActivated: ctrl.refresh_patchbay() }
@@ -151,7 +165,7 @@ Controls.ApplicationWindow {
     Shortcut { sequence: "Ctrl+A"; enabled: mainWindow.patchbayVisible; onActivated: patchbayView.selectAllBoxes() }
     Shortcut {
         sequences: [StandardKey.Delete]
-        enabled: mainWindow.rackVisible && !patchbayView.searchOpen && rackView.selectedPluginId >= 0
+        enabled: mainWindow.rackVisible && !rackView.searchFocused && !patchbayView.searchOpen && rackView.selectedPluginId >= 0
         onActivated: ctrl.remove_plugin(rackView.selectedPluginId)
     }
     Shortcut { sequences: [StandardKey.Quit]; onActivated: mainWindow.close() }
@@ -304,63 +318,117 @@ Controls.ApplicationWindow {
         }
     }
 
-    // Native KDE Main Toolbar
+    component IconAction: Controls.ToolButton {
+        display: Controls.AbstractButton.IconOnly
+        Controls.ToolTip.visible: hovered
+        Controls.ToolTip.text: text
+    }
+
     header: Controls.ToolBar {
-        visible: ctrl.show_toolbar
+        implicitHeight: Math.max(48, tools.implicitHeight + 12)
         RowLayout {
+            id: tools
             anchors.fill: parent
-            spacing: 2
-            Controls.ToolButton { text: qsTr("New"); icon.name: "document-new"; enabled: ctrl.engine_running; onClicked: dialogs.confirmAction("new", function() { ctrl.file_new(); }) }
-            Controls.ToolButton { text: qsTr("Open"); icon.name: "document-open"; enabled: ctrl.engine_running; onClicked: dialogs.confirmAction("open", function() { ctrl.file_open(); }) }
-            Controls.ToolButton { text: qsTr("Save"); icon.name: "document-save"; enabled: ctrl.engine_running; onClicked: ctrl.file_save() }
-            Controls.ToolSeparator {}
-            Controls.ToolButton {
-                text: qsTr("Undo")
-                icon.name: "edit-undo"
-                enabled: ctrl.can_undo
-                onClicked: ctrl.undo()
-                Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: ctrl.undo_label
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 4
+
+            Image {
+                visible: mainWindow.width >= 880
+                source: "qrc:/franca.png"
+                sourceSize.width: 32
+                sourceSize.height: 32
+                Layout.rightMargin: 5
             }
-            Controls.ToolButton {
-                text: qsTr("Redo")
-                icon.name: "edit-redo"
-                enabled: ctrl.can_redo
-                onClicked: ctrl.redo()
-                Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: ctrl.redo_label
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 200
+                spacing: 0
+                Controls.Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    font.bold: true
+                    text: (ctrl.project_dirty ? "•  " : "") + (ctrl.project_name || qsTr("Untitled"))
+                    elide: Text.ElideMiddle
+                    textFormat: Text.PlainText
+                }
+                Controls.Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    visible: text.length > 0
+                    text: ctrl.autosave_status
+                    font: Kirigami.Theme.smallFont
+                    opacity: 0.75
+                    elide: Text.ElideRight
+                }
             }
-            Controls.ToolSeparator {}
-            Controls.ToolButton {
+
+            RowLayout {
+                visible: ctrl.show_toolbar
+                spacing: 1
+                IconAction {
+                    text: qsTr("Files, transport and minimap")
+                    checkable: true
+                    icon.name: "sidebar-show-symbolic"
+                    checked: ctrl.show_side_panel
+                    onClicked: ctrl.set_layout_toggle("show_side_panel", checked)
+                }
+                IconAction { text: qsTr("New (Ctrl+N)"); icon.name: "document-new"; enabled: ctrl.engine_running; onClicked: dialogs.confirmAction("new", function() { ctrl.file_new(); }) }
+                IconAction { text: qsTr("Open (Ctrl+O)"); icon.name: "document-open"; enabled: ctrl.engine_running; onClicked: dialogs.confirmAction("open", function() { ctrl.file_open(); }) }
+                IconAction { text: qsTr("Save (Ctrl+S)"); icon.name: "document-save"; enabled: ctrl.engine_running; onClicked: ctrl.file_save() }
+                Controls.ToolSeparator {}
+                IconAction { text: ctrl.undo_label; icon.name: "edit-undo"; enabled: ctrl.can_undo; onClicked: ctrl.undo() }
+                IconAction { text: ctrl.redo_label; icon.name: "edit-redo"; enabled: ctrl.can_redo; onClicked: ctrl.redo() }
+                Controls.ToolSeparator {}
+            }
+
+            Repeater {
+                model: [qsTr("Rack"), qsTr("Patchbay"), qsTr("Split"), qsTr("Logs")]
+                delegate: Controls.ToolButton {
+                    required property int index
+                    required property string modelData
+                    visible: index !== 3 || ctrl.show_logs
+                    text: modelData
+                    icon.name: ["view-list-details", "network-connect", "view-split-left-right", "view-list-text"][index]
+                    display: mainWindow.width < 950 ? Controls.AbstractButton.TextOnly : Controls.AbstractButton.TextBesideIcon
+                    checkable: true
+                    autoExclusive: true
+                    checked: index === (mainWindow.logsTabActive ? 3 : ctrl.split_view ? 2 : mainWindow.currentPage)
+                    onClicked: {
+                        if (index === 3) mainWindow.currentPage = 2;
+                        else mainWindow.showWorkspace(index === 1 ? 1 : 0, index === 2);
+                    }
+                    Controls.ToolTip.visible: hovered && index < 3
+                    Controls.ToolTip.text: text + " (Alt+" + (index + 1) + ")"
+                }
+            }
+            T.Button {
+                id: addButton
+                visible: ctrl.show_toolbar
+                Layout.leftMargin: 8
+                implicitWidth: implicitContentWidth + 26
+                implicitHeight: implicitContentHeight + 14
+                hoverEnabled: true
+                contentItem: Controls.Label {
+                    text: "+  " + addButton.text
+                    color: "white"
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 6
+                    color: addButton.down ? "#084f4c" : addButton.hovered ? "#0a7770" : "#08655e"
+                    opacity: addButton.enabled ? 1 : 0.45
+                    border.color: addButton.visualFocus ? Kirigami.Theme.highlightColor : "transparent"
+                    border.width: 2
+                }
                 text: qsTr("Add Plugin")
-                icon.name: "list-add"
                 enabled: ctrl.engine_running
                 onClicked: addPluginDlg.openForAdd()
-            }
-            Controls.ToolSeparator {}
-            Controls.ToolButton {
-                text: qsTr("Split View")
-                icon.name: "view-split-left-right"
-                checkable: true
-                checked: ctrl.split_view
-                onClicked: ctrl.set_layout_toggle("split_view", !ctrl.split_view)
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: qsTr("Show Rack and Patchbay side-by-side (Ctrl+\\)")
-            }
-            Item { Layout.fillWidth: true }
-            Controls.Label {
-                visible: ctrl.autosave_status.length > 0
-                text: ctrl.autosave_status
-                opacity: 0.65
-                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                Layout.rightMargin: 8
-            }
-            Controls.Label {
-                visible: ctrl.project_name.length > 0 || ctrl.project_dirty
-                text: (ctrl.project_name.length > 0 ? ctrl.project_name : qsTr("Untitled"))
-                    + (ctrl.project_dirty ? " *" : "")
-                opacity: 0.78
-                Layout.rightMargin: 8
+                Controls.ToolTip.text: qsTr("Add Plugin (Ctrl+P)")
             }
         }
     }
@@ -375,108 +443,76 @@ Controls.ApplicationWindow {
 
             // Collapsible Left Tools Side Panel
             SidePanel {
-                visible: ctrl.show_side_panel
+                visible: ctrl.show_side_panel && (!ctrl.split_view || mainWindow.width >= 800)
                 Controls.SplitView.preferredWidth: 240
                 Controls.SplitView.minimumWidth: 190
-                Controls.SplitView.maximumWidth: 420
+                Controls.SplitView.maximumWidth: Math.min(420, mainWindow.width - (ctrl.split_view ? 596 : 420))
                 controller: ctrl
                 patchbayView: patchbayView
                 onLoadFile: path => mainWindow.loadFiles([path])
             }
 
-            // Center Tabs: Rack / Patchbay / Logs
-            ColumnLayout {
+            Item {
                 Controls.SplitView.fillWidth: true
-                spacing: 0
-
-                Controls.TabBar {
-                    id: mainTabs
-                    Layout.fillWidth: true
-                    visible: !ctrl.split_view || ctrl.show_logs
-                    Controls.TabButton {
-                        text: ctrl.split_view ? qsTr("Patchbay + Rack") : qsTr("Rack")
+                // Patchbay on the left, rack on the right.
+                Controls.SplitView {
+                    id: dualSplit
+                    anchors.fill: parent
+                    orientation: Qt.Horizontal
+                    visible: !mainWindow.logsTabActive
+                    onResizingChanged: {
+                        if (!resizing && ctrl.split_view && width > 200 && patchbayView.width > 0) {
+                            ctrl.apply_split_view_ratio(patchbayView.width / width);
+                        }
                     }
-                    Controls.TabButton {
-                        text: qsTr("Patchbay")
-                        visible: !ctrl.split_view
-                        width: visible ? implicitWidth : 0
+                    handle: Rectangle {
+                        implicitWidth: 4
+                        implicitHeight: 4
+                        color: Controls.SplitHandle.pressed || Controls.SplitHandle.hovered
+                            ? Kirigami.Theme.highlightColor
+                            : Qt.alpha(Kirigami.Theme.textColor, 0.10)
+                        Behavior on color { ColorAnimation { duration: 120 } }
                     }
-                    Controls.TabButton {
-                        text: qsTr("Logs")
-                        visible: ctrl.show_logs
-                        width: visible ? implicitWidth : 0
+                    PatchbayView {
+                        id: patchbayView
+                        visible: mainWindow.patchbayVisible
+                        Controls.SplitView.preferredWidth: ctrl.split_view
+                            ? Math.round(dualSplit.width * ctrl.split_view_ratio)
+                            : dualSplit.width
+                        Controls.SplitView.minimumWidth: 320
+                        Controls.SplitView.fillWidth: !ctrl.split_view
+                        controller: ctrl
+                        onOpenAddPluginAt: function(sx, sy) { addPluginDlg.openForAddAt(sx, sy); }
+                        onOpenPluginEdit: function(pid) { pluginEditWin.openForPlugin(pid); }
+                        onOpenRenamePlugin: function(pid, name) { dialogs.openRename(pid, name); }
+                        onOpenReplacePlugin: function(pid) { addPluginDlg.openForReplace(pid); }
+                    }
+                    RackView {
+                        id: rackView
+                        visible: mainWindow.rackVisible
+                        splitMode: ctrl.split_view
+                        patchbayView: patchbayView
+                        Controls.SplitView.fillWidth: true
+                        Controls.SplitView.minimumWidth: 260
+                        controller: ctrl
+                        onOpenAddPlugin: addPluginDlg.openForAdd()
+                        onOpenPluginEdit: function(pid) { pluginEditWin.openForPlugin(pid); }
+                        onOpenRenamePlugin: function(pid, name) { dialogs.openRename(pid, name); }
+                        onOpenReplacePlugin: function(pid) { addPluginDlg.openForReplace(pid); }
+                        onPluginSelected: function(pid) {
+                            if (ctrl.split_view && !mainWindow.syncGuard) {
+                                mainWindow.syncGuard = true;
+                                ctrl.sync_rack_to_patchbay(pid);
+                                patchbayView.focusSelected();
+                                mainWindow.syncGuard = false;
+                            }
+                        }
                     }
                 }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    // Clara-style Dual View: Patchbay on the left (default 65%), Compact Rack on the right (35%)
-                    Controls.SplitView {
-                        id: dualSplit
-                        anchors.fill: parent
-                        orientation: Qt.Horizontal
-                        visible: !mainWindow.logsTabActive
-
-                        onResizingChanged: {
-                            if (!resizing && ctrl.split_view && width > 200 && patchbayView.width > 0) {
-                                ctrl.apply_split_view_ratio(patchbayView.width / width);
-                            }
-                        }
-
-                        handle: Rectangle {
-                            implicitWidth: 4
-                            implicitHeight: 4
-                            color: Controls.SplitHandle.pressed || Controls.SplitHandle.hovered
-                                ? Kirigami.Theme.highlightColor
-                                : Qt.alpha(Kirigami.Theme.textColor, 0.10)
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        PatchbayView {
-                            id: patchbayView
-                            visible: mainWindow.patchbayVisible
-                            Controls.SplitView.preferredWidth: ctrl.split_view
-                                ? Math.round(dualSplit.width * ctrl.split_view_ratio)
-                                : dualSplit.width
-                            Controls.SplitView.minimumWidth: 320
-                            Controls.SplitView.fillWidth: !ctrl.split_view
-                            controller: ctrl
-                            onOpenAddPluginAt: function(sx, sy) { addPluginDlg.openForAddAt(sx, sy); }
-                            onOpenPluginEdit: function(pid) { pluginEditWin.openForPlugin(pid); }
-                            onOpenRenamePlugin: function(pid, name) { dialogs.openRename(pid, name); }
-                            onOpenReplacePlugin: function(pid) { addPluginDlg.openForReplace(pid); }
-                        }
-
-                        RackView {
-                            id: rackView
-                            visible: mainWindow.rackVisible
-                            splitMode: ctrl.split_view
-                            patchbayView: patchbayView
-                            Controls.SplitView.fillWidth: true
-                            Controls.SplitView.minimumWidth: 260
-                            controller: ctrl
-                            onOpenAddPlugin: addPluginDlg.openForAdd()
-                            onOpenPluginEdit: function(pid) { pluginEditWin.openForPlugin(pid); }
-                            onOpenRenamePlugin: function(pid, name) { dialogs.openRename(pid, name); }
-                            onOpenReplacePlugin: function(pid) { addPluginDlg.openForReplace(pid); }
-                            onPluginSelected: function(pid) {
-                                if (ctrl.split_view && !mainWindow.syncGuard) {
-                                    mainWindow.syncGuard = true;
-                                    ctrl.sync_rack_to_patchbay(pid);
-                                    patchbayView.focusSelected();
-                                    mainWindow.syncGuard = false;
-                                }
-                            }
-                        }
-                    }
-
-                    LogsTab {
-                        anchors.fill: parent
-                        visible: mainWindow.logsTabActive
-                        controller: ctrl
-                    }
+                LogsTab {
+                    anchors.fill: parent
+                    visible: mainWindow.logsTabActive
+                    controller: ctrl
                 }
             }
         }
@@ -514,7 +550,7 @@ Controls.ApplicationWindow {
     footer: Controls.ToolBar {
         RowLayout {
             anchors.fill: parent
-            spacing: 8
+            spacing: mainWindow.width < 900 ? 4 : 8
 
             Rectangle {
                 width: 9; height: 9; radius: 4.5
@@ -528,6 +564,7 @@ Controls.ApplicationWindow {
             Controls.ToolSeparator {}
 
             Controls.Label {
+                visible: mainWindow.width >= 920
                 text: ctrl.plugin_count === 1 ? qsTr("1 plugin") : qsTr("%1 plugins").arg(ctrl.plugin_count)
             }
 
@@ -554,7 +591,7 @@ Controls.ApplicationWindow {
             Controls.ToolSeparator {}
 
             // Sample rate
-            Controls.Label { text: qsTr("Sample rate"); opacity: 0.75 }
+            Controls.Label { visible: mainWindow.width >= 860; text: qsTr("Sample rate"); opacity: 0.75 }
             Controls.ComboBox {
                 id: srCombo
                 property var ratesList: {
@@ -590,7 +627,7 @@ Controls.ApplicationWindow {
                 opacity: 0.75
             }
             Controls.ProgressBar {
-                Layout.preferredWidth: 84
+                Layout.preferredWidth: mainWindow.width < 860 ? 48 : 84
                 Layout.alignment: Qt.AlignVCenter
                 from: 0; to: 100
                 value: ctrl.dsp_load
