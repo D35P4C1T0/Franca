@@ -202,6 +202,8 @@ pub struct FrancaCore {
     pub transport_link: bool,
     pub project_filename: Option<PathBuf>,
     pub project_dirty: bool,
+    requires_save_as: bool,
+    autosave_failed: bool,
     pub last_autosave: Instant,
     pub last_autosave_label: String,
     pub pending_recovery: Option<RecoveryInfo>,
@@ -315,6 +317,8 @@ impl FrancaCore {
             transport_link,
             project_filename: None,
             project_dirty: false,
+            requires_save_as: false,
+            autosave_failed: false,
             last_autosave: Instant::now(),
             last_autosave_label: String::new(),
             pending_recovery: None,
@@ -388,27 +392,33 @@ impl FrancaCore {
         {
             return false;
         }
-        let Some(ref host) = self.host else {
-            return false;
-        };
-        let dir = autosave_dir_for(self.project_filename.as_deref());
-        if let Err(e) = fs::create_dir_all(&dir) {
-            logging::log_warn(&format!("Autosave directory error: {e}"));
-            return false;
-        }
-        let target = next_autosave_path(&dir);
-        let target_str = target.to_string_lossy().into_owned();
-        if !host.save_project_copy(&target_str) {
-            let err = host.get_last_error();
-            logging::log_warn(&format!("Autosave failed: {err}"));
-            return false;
-        }
-        prune_old_autosaves(&dir, self.settings.max_autosaves.max(1) as usize);
-        record_autosave_manifest(self.project_filename.as_deref(), &target);
+        let result = self.write_autosave();
         self.last_autosave = Instant::now();
+        if let Err(err) = result {
+            logging::log_warn(&format!("Autosave failed: {err}"));
+            if !self.autosave_failed {
+                self.pending.alerts.push(("Autosave Failed".into(), err));
+            }
+            self.autosave_failed = true;
+            return false;
+        }
+        self.autosave_failed = false;
         self.last_autosave_label = chrono::Local::now().format("%H:%M:%S").to_string();
-        logging::log_info(&format!("Autosaved session to {target_str}"));
         true
+    }
+
+    fn write_autosave(&self) -> Result<(), String> {
+        let host = self.host.as_ref().ok_or("Audio engine unavailable")?;
+        let dir = autosave_dir_for(self.project_filename.as_deref());
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let target = next_autosave_path(&dir);
+        if !host.save_project_copy(&target.to_string_lossy()) {
+            return Err(host.get_last_error());
+        }
+        record_autosave_manifest(self.project_filename.as_deref(), &target, !self.requires_save_as)?;
+        prune_old_autosaves(&dir, self.settings.max_autosaves.max(1) as usize);
+        logging::log_info(&format!("Autosaved session to {}", target.display()));
+        Ok(())
     }
 
     pub fn recover_pending_session(&mut self) {
@@ -424,9 +434,10 @@ impl FrancaCore {
             ));
             return;
         }
-        if self.load_project(&autosave_path) {
-            // Restore original project target path so Ctrl+S saves back to the real file,
-            // and keep dirty=true so the user remembers to save the recovered session.
+        let complete = self.load_project(&autosave_path);
+        if complete || self.project_filename.as_ref() == Some(&autosave_path) {
+            // A partial recovery must protect the original even if the snapshot was complete.
+            self.requires_save_as = !complete || !rec.can_overwrite;
             self.project_filename = if rec.project_path.is_empty() {
                 None
             } else {
@@ -486,8 +497,13 @@ impl FrancaCore {
         }
         logging::log_ui("Stopping audio engine...");
         let _ = host.set_engine_about_to_close();
-        let _ = host.engine_close();
+        if !host.engine_close() && host.is_engine_running() {
+            self.pending.alerts.push(("Stop Failed".into(), host.get_last_error()));
+            return;
+        }
         self.drain_engine_events();
+        self.reset_project();
+
         self.engine_running = false;
         self.slots.clear();
         self.selected_patchbay_plugins.clear();
@@ -604,16 +620,9 @@ impl FrancaCore {
                 }
             }
 
-            if self.settings.autosave_enabled
-                && self.project_dirty
-                && !self.is_project_loading
-                && !self.nsm_active
-                && !self.slots.is_empty()
-            {
-                let interval = Duration::from_secs(self.settings.autosave_interval_secs.max(15) as u64);
-                if self.last_autosave.elapsed() >= interval {
-                    self.perform_autosave();
-                }
+            let interval = Duration::from_secs(self.settings.autosave_interval_secs.max(15) as u64);
+            if self.settings.autosave_enabled && self.last_autosave.elapsed() >= interval {
+                self.perform_autosave();
             }
         }
 
@@ -981,21 +990,9 @@ impl FrancaCore {
                 }
             }
             NSM_CALLBACK_OPEN => {
-                let parts: Vec<&str> = value_str.split(':').collect();
-                if let Some(path) = parts.first() {
-                    let proj_dir = PathBuf::from(path);
-                    let _ = fs::create_dir_all(&proj_dir);
-                    let proj_file = proj_dir.join("project.carxp");
-                    if !self.engine_running {
-                        self.start_engine(true);
-                    }
-                    if proj_file.exists() {
-                        self.load_project(&proj_file);
-                    }
-                    self.project_filename = Some(proj_file);
-                }
+                let ok = self.open_nsm_session(Path::new(&value_str));
                 if let Some(ref host) = self.host {
-                    host.nsm_report_result(NSM_CALLBACK_OPEN, true);
+                    host.nsm_report_result(NSM_CALLBACK_OPEN, ok);
                 }
             }
             NSM_CALLBACK_SAVE => {
@@ -1011,6 +1008,27 @@ impl FrancaCore {
         }
     }
 
+    fn open_nsm_session(&mut self, dir: &Path) -> bool {
+        if dir.as_os_str().is_empty() || fs::create_dir_all(dir).is_err() {
+            return false;
+        }
+        let path = dir.join("project.carxp");
+        if !self.engine_running {
+            self.start_engine(true);
+        }
+        if !self.engine_running {
+            return false;
+        }
+        match path.try_exists() {
+            Ok(true) => self.load_project(&path),
+            Ok(false) if self.file_new() => {
+                self.project_filename = Some(path);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn can_restore_plugin(&self, plugin_id: u32) -> bool {
         self.process_mode == ENGINE_PROCESS_MODE_CONTINUOUS_RACK
             && self
@@ -1021,27 +1039,40 @@ impl FrancaCore {
 
     // --- File operations ---
 
-    pub fn file_new(&mut self) {
+    pub fn file_new(&mut self) -> bool {
+        let Some(host) = self.host.as_ref() else { return false };
         if !self.engine_running {
-            return;
+            return false;
         }
-        self.history.clear();
-        if let Some(ref host) = self.host {
-            if !self.slots.is_empty() {
-                self.removing_all_plugins = true;
-                let _ = host.remove_all_plugins();
+        if !self.slots.is_empty() {
+            self.removing_all_plugins = true;
+            if !host.remove_all_plugins() {
+                self.removing_all_plugins = false;
+                self.pending.alerts.push(("New Project Failed".into(), host.get_last_error()));
+                return false;
             }
-            host.clear_project_filename();
         }
-        self.project_filename = None;
-        self.project_dirty = false;
-        self.last_autosave = Instant::now();
-        self.last_autosave_label.clear();
-        mark_session_clean();
+        host.clear_project_filename();
+        self.history.clear();
         self.drain_engine_events();
+        self.reset_project();
         self.pending.rack_dirty = true;
         self.pending.patchbay_dirty = true;
         logging::log_ui("New project created");
+        true
+    }
+
+    fn reset_project(&mut self) {
+        self.project_filename = None;
+        self.project_dirty = false;
+        self.requires_save_as = false;
+        self.autosave_failed = false;
+        self.last_autosave = Instant::now();
+        self.last_autosave_label.clear();
+        mark_session_clean();
+        if let Some(ref srv) = self.ipc_server {
+            srv.update_registered_project(CARLA_VERSION_STRING, "");
+        }
     }
 
     pub fn file_open_dialog(&mut self) {
@@ -1075,6 +1106,8 @@ impl FrancaCore {
             self.history.clear();
             self.project_filename = Some(path.to_path_buf());
             self.project_dirty = !loaded_ok;
+            self.requires_save_as = !loaded_ok;
+            self.autosave_failed = false;
             self.last_autosave = Instant::now();
             self.last_autosave_label.clear();
             mark_session_clean();
@@ -1122,6 +1155,9 @@ impl FrancaCore {
     }
 
     pub fn file_save(&mut self) -> bool {
+        if self.requires_save_as {
+            return self.file_save_as_dialog();
+        }
         if let Some(path) = self.project_filename.clone() {
             self.save_project_to(&path)
         } else {
@@ -1150,6 +1186,15 @@ impl FrancaCore {
         if !self.engine_running {
             return false;
         }
+        if self.requires_save_as && self.project_filename.as_deref().is_some_and(|original| {
+            path == original || matches!((path.canonicalize(), original.canonicalize()), (Ok(a), Ok(b)) if a == b)
+        }) {
+            self.pending.alerts.push((
+                "Save Project Failed".into(),
+                "This project may be incomplete. Save to a different file.".into(),
+            ));
+            return false;
+        }
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             if let Err(e) = fs::create_dir_all(parent) {
                 logging::log_error(&format!("Save project failed (mkdir): {e}"));
@@ -1173,6 +1218,8 @@ impl FrancaCore {
             }
             self.project_filename = Some(path.to_path_buf());
             self.project_dirty = false;
+            self.requires_save_as = false;
+            self.autosave_failed = false;
             self.last_autosave = Instant::now();
             mark_session_clean();
             logging::log_ui(&format!("Saved project: {s}"));
@@ -3315,9 +3362,8 @@ impl FrancaCore {
                 }
             }
             "project.new" => {
-                self.file_new();
-                if let Some(ref srv) = self.ipc_server {
-                    srv.update_registered_project(CARLA_VERSION_STRING, "");
+                if !self.file_new() {
+                    return IpcResponse::err("Could not create a new project");
                 }
                 IpcResponse::ok(json!({ "plugin_count": self.slots.len(), "project_dirty": self.project_dirty }))
             }
@@ -3475,6 +3521,8 @@ mod tests {
             transport_link: false,
             project_filename: None,
             project_dirty: false,
+            requires_save_as: false,
+            autosave_failed: false,
             last_autosave: now,
             last_autosave_label: String::new(),
             pending_recovery: None,
@@ -3520,6 +3568,46 @@ mod tests {
             clip_warning: ClipWarningState::new(),
             active_notes: HashSet::new(),
         }
+    }
+
+    #[test]
+    fn failed_autosave_reschedules_and_warns_once() {
+        let mut core = make_test_core();
+        core.engine_running = true;
+        core.project_dirty = true;
+        core.slots.push(make_slot(0, "Gain", 0));
+        core.last_autosave -= Duration::from_secs(300);
+        let before = Instant::now();
+        assert!(!core.perform_autosave());
+        assert!(core.last_autosave >= before);
+        assert!(!core.perform_autosave());
+        assert_eq!(core.pending.alerts.len(), 1);
+        assert!(core.project_dirty);
+    }
+
+    #[test]
+    fn incomplete_recovery_blocks_explicit_save_to_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("mix.carxp");
+        fs::write(&original, "original").unwrap();
+        let mut core = make_test_core();
+        core.engine_running = true;
+        core.project_filename = Some(original.clone());
+        core.requires_save_as = true;
+        assert!(!core.save_project_to(&original));
+        assert!(core.pending.alerts[0].1.contains("different file"));
+        assert_eq!(fs::read_to_string(original).unwrap(), "original");
+    }
+
+    #[test]
+    fn nsm_open_rejects_bad_directory_and_missing_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        fs::write(&file, "").unwrap();
+        let mut core = make_test_core();
+        assert!(!core.open_nsm_session(&file));
+        assert!(!core.open_nsm_session(dir.path()));
+        assert!(core.project_filename.is_none());
     }
 
     #[test]

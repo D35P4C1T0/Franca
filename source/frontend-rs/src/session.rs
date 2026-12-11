@@ -141,12 +141,16 @@ pub struct SessionManifest {
     pub saved_at_unix: u64,
     pub saved_at_display: String,
     pub clean_exit: bool,
+    // Older manifests cannot establish that every plugin loaded.
+    #[serde(default)]
+    pub can_overwrite: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct RecoveryInfo {
     pub project_path: String,
     pub project_display: String,
+    pub can_overwrite: bool,
     pub autosave_path: String,
     pub saved_at_display: String,
 }
@@ -163,15 +167,20 @@ impl SessionManifest {
     }
 }
 
-pub fn record_autosave_manifest(project_path: Option<&Path>, autosave_path: &Path) {
-    record_autosave_manifest_at(&session_manifest_path(), project_path, autosave_path);
+pub fn record_autosave_manifest(
+    project_path: Option<&Path>,
+    autosave_path: &Path,
+    can_overwrite: bool,
+) -> Result<(), String> {
+    record_autosave_manifest_at(&session_manifest_path(), project_path, autosave_path, can_overwrite)
 }
 
 pub fn record_autosave_manifest_at(
     manifest_path: &Path,
     project_path: Option<&Path>,
     autosave_path: &Path,
-) {
+    can_overwrite: bool,
+) -> Result<(), String> {
     let now_unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -182,8 +191,9 @@ pub fn record_autosave_manifest_at(
         saved_at_unix: now_unix,
         saved_at_display: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         clean_exit: false,
+        can_overwrite,
     };
-    let _ = manifest.save_to(manifest_path);
+    manifest.save_to(manifest_path)
 }
 
 pub fn mark_session_clean() {
@@ -226,6 +236,7 @@ pub fn check_pending_recovery_at(manifest_path: &Path) -> Option<RecoveryInfo> {
     Some(RecoveryInfo {
         project_path,
         project_display,
+        can_overwrite: manifest.can_overwrite,
         autosave_path: manifest.autosave_path,
         saved_at_display: manifest.saved_at_display,
     })
@@ -307,11 +318,20 @@ mod tests {
         let auto = dir.path().join("autosave-20260101-120000.carxp");
         fs::write(&auto, "<CARLA-PROJECT/>").unwrap();
 
-        record_autosave_manifest_at(&manifest, Some(Path::new("/work/live.carxp")), &auto);
+        record_autosave_manifest_at(&manifest, Some(Path::new("/work/live.carxp")), &auto, true).unwrap();
         let rec = check_pending_recovery_at(&manifest).expect("expected recovery");
+        assert!(rec.can_overwrite);
         assert_eq!(rec.project_path, "/work/live.carxp");
         assert_eq!(rec.project_display, "live.carxp");
         assert_eq!(rec.autosave_path, auto.to_string_lossy());
+
+        record_autosave_manifest_at(&manifest, Some(Path::new("/work/live.carxp")), &auto, false).unwrap();
+        assert!(!check_pending_recovery_at(&manifest).unwrap().can_overwrite);
+
+        let mut legacy: serde_json::Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+        legacy.as_object_mut().unwrap().remove("can_overwrite");
+        fs::write(&manifest, legacy.to_string()).unwrap();
+        assert!(!check_pending_recovery_at(&manifest).unwrap().can_overwrite);
 
         mark_session_clean_at(&manifest);
         assert!(check_pending_recovery_at(&manifest).is_none());

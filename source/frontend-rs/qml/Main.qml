@@ -21,6 +21,20 @@ Controls.ApplicationWindow {
     readonly property bool rackVisible: !logsTabActive && (ctrl.split_view || mainTabs.currentIndex === 0)
     readonly property bool patchbayVisible: !logsTabActive && (ctrl.split_view || mainTabs.currentIndex === 1)
 
+    function loadFiles(paths) {
+        while (paths.length) {
+            const path = paths.shift();
+            if (ctrl.is_project_url(path) && ctrl.project_dirty) {
+                dialogs.confirmAction("open", function() {
+                    ctrl.load_file_url(path);
+                    mainWindow.loadFiles(paths);
+                });
+                return;
+            }
+            ctrl.load_file_url(path);
+        }
+    }
+
     function capturePreparePatchbay() {
         mainTabs.currentIndex = 1;
         ctrl.refresh_patchbay();
@@ -111,7 +125,7 @@ Controls.ApplicationWindow {
     onClosing: function(close) {
         if (!forceClose && (ctrl.project_dirty || (ctrl.confirm_exit && ctrl.plugin_count > 0))) {
             close.accepted = false;
-            dialogs.openConfirmQuit(ctrl.project_dirty);
+            dialogs.confirmAction("quit", function() { mainWindow.captureQuit(); });
             return;
         }
         pollTimer.stop();
@@ -119,8 +133,8 @@ Controls.ApplicationWindow {
     }
 
     // Keyboard Shortcuts
-    Shortcut { sequences: [StandardKey.New]; enabled: ctrl.engine_running; onActivated: ctrl.file_new() }
-    Shortcut { sequences: [StandardKey.Open]; enabled: ctrl.engine_running; onActivated: ctrl.file_open() }
+    Shortcut { sequences: [StandardKey.New]; enabled: ctrl.engine_running; onActivated: dialogs.confirmAction("new", function() { ctrl.file_new(); }) }
+    Shortcut { sequences: [StandardKey.Open]; enabled: ctrl.engine_running; onActivated: dialogs.confirmAction("open", function() { ctrl.file_open(); }) }
     Shortcut { sequences: [StandardKey.Save]; enabled: ctrl.engine_running; onActivated: ctrl.file_save() }
     Shortcut { sequences: [StandardKey.SaveAs]; enabled: ctrl.engine_running; onActivated: ctrl.file_save_as() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: ctrl.can_undo; onActivated: ctrl.undo() }
@@ -146,8 +160,8 @@ Controls.ApplicationWindow {
     menuBar: Controls.MenuBar {
         Controls.Menu {
             title: qsTr("&File")
-            Controls.MenuItem { text: qsTr("New"); icon.name: "document-new"; enabled: ctrl.engine_running; onTriggered: ctrl.file_new() }
-            Controls.MenuItem { text: qsTr("Open…"); icon.name: "document-open"; enabled: ctrl.engine_running; onTriggered: ctrl.file_open() }
+            Controls.MenuItem { text: qsTr("New"); icon.name: "document-new"; enabled: ctrl.engine_running; onTriggered: dialogs.confirmAction("new", function() { ctrl.file_new(); }) }
+            Controls.MenuItem { text: qsTr("Open…"); icon.name: "document-open"; enabled: ctrl.engine_running; onTriggered: dialogs.confirmAction("open", function() { ctrl.file_open(); }) }
             Controls.MenuItem { text: qsTr("Save"); icon.name: "document-save"; enabled: ctrl.engine_running; onTriggered: ctrl.file_save() }
             Controls.MenuItem { text: qsTr("Save As…"); icon.name: "document-save-as"; enabled: ctrl.engine_running; onTriggered: ctrl.file_save_as() }
             Controls.MenuSeparator {}
@@ -163,7 +177,7 @@ Controls.ApplicationWindow {
         Controls.Menu {
             title: qsTr("E&ngine")
             Controls.MenuItem { text: qsTr("Start"); icon.name: "media-playback-start"; enabled: !ctrl.engine_running; onTriggered: ctrl.start_engine() }
-            Controls.MenuItem { text: qsTr("Stop"); icon.name: "media-playback-stop"; enabled: ctrl.engine_running; onTriggered: ctrl.stop_engine() }
+            Controls.MenuItem { text: qsTr("Stop"); icon.name: "media-playback-stop"; enabled: ctrl.engine_running; onTriggered: dialogs.confirmAction("stop", function() { ctrl.stop_engine(); }) }
             Controls.MenuSeparator {}
             Controls.MenuItem { text: qsTr("Panic (All Notes Off)"); enabled: ctrl.engine_running; onTriggered: ctrl.engine_panic() }
             Controls.MenuItem { text: qsTr("Clear Xruns"); enabled: ctrl.engine_running; onTriggered: ctrl.clear_xruns() }
@@ -296,8 +310,8 @@ Controls.ApplicationWindow {
         RowLayout {
             anchors.fill: parent
             spacing: 2
-            Controls.ToolButton { text: qsTr("New"); icon.name: "document-new"; enabled: ctrl.engine_running; onClicked: ctrl.file_new() }
-            Controls.ToolButton { text: qsTr("Open"); icon.name: "document-open"; enabled: ctrl.engine_running; onClicked: ctrl.file_open() }
+            Controls.ToolButton { text: qsTr("New"); icon.name: "document-new"; enabled: ctrl.engine_running; onClicked: dialogs.confirmAction("new", function() { ctrl.file_new(); }) }
+            Controls.ToolButton { text: qsTr("Open"); icon.name: "document-open"; enabled: ctrl.engine_running; onClicked: dialogs.confirmAction("open", function() { ctrl.file_open(); }) }
             Controls.ToolButton { text: qsTr("Save"); icon.name: "document-save"; enabled: ctrl.engine_running; onClicked: ctrl.file_save() }
             Controls.ToolSeparator {}
             Controls.ToolButton {
@@ -367,6 +381,7 @@ Controls.ApplicationWindow {
                 Controls.SplitView.maximumWidth: 420
                 controller: ctrl
                 patchbayView: patchbayView
+                onLoadFile: path => mainWindow.loadFiles([path])
             }
 
             // Center Tabs: Rack / Patchbay / Logs
@@ -480,9 +495,7 @@ Controls.ApplicationWindow {
             onDropped: function(drop) {
                 if (drop.hasUrls) {
                     drop.acceptProposedAction();
-                    for (var i = 0; i < drop.urls.length; i++) {
-                        ctrl.load_file_url(drop.urls[i].toString());
-                    }
+                    mainWindow.loadFiles(Array.from(drop.urls, url => url.toString()));
                 }
             }
         }
@@ -599,9 +612,5 @@ Controls.ApplicationWindow {
     Dialogs {
         id: dialogs
         controller: ctrl
-        onQuitConfirmed: {
-            mainWindow.forceClose = true;
-            mainWindow.close();
-        }
     }
 }

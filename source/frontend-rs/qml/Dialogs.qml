@@ -8,7 +8,6 @@ import org.kde.kirigami as Kirigami
 Item {
     id: root
     required property var controller
-    signal quitConfirmed()
 
     function openRename(pluginId, currentName) {
         renameDialog.pluginId = pluginId;
@@ -42,8 +41,16 @@ Item {
         confirmRemoveAllDialog.open();
     }
 
-    function openConfirmQuit(isDirty) {
-        confirmQuitDialog.hasUnsavedChanges = !!isDirty;
+    function confirmAction(action, proceed) {
+        const dirty = controller.project_dirty;
+        const loaded = controller.plugin_count > 0;
+        if (!dirty && !(loaded && (action === "stop" || (action === "quit" && controller.confirm_exit)))) {
+            proceed();
+            return;
+        }
+        confirmQuitDialog.action = action;
+        confirmQuitDialog.proceed = proceed;
+        confirmQuitDialog.hasUnsavedChanges = dirty;
         confirmQuitDialog.open();
     }
 
@@ -295,39 +302,47 @@ Item {
     Controls.Dialog {
         id: confirmQuitDialog
         property bool hasUnsavedChanges: false
-        title: hasUnsavedChanges ? qsTr("Unsaved Changes") : qsTr("Quit Franca")
+        property string action
+        property var proceed
+        readonly property bool stopping: action === "stop"
+        title: stopping ? qsTr("Stop Audio Engine") : hasUnsavedChanges ? qsTr("Unsaved Changes") : qsTr("Quit Franca")
         modal: true
         anchors.centerIn: Controls.Overlay.overlay
-        width: 420
+        width: Math.max(420, footer.implicitWidth)
 
         contentItem: Controls.Label {
             wrapMode: Text.WordWrap
-            text: confirmQuitDialog.hasUnsavedChanges
-                ? qsTr("Your session has unsaved changes. Would you like to save before exiting?")
-                : qsTr("Plugins are currently loaded. Are you sure you want to exit?")
+            text: {
+                if (confirmQuitDialog.stopping)
+                    return confirmQuitDialog.hasUnsavedChanges
+                        ? qsTr("Stopping unloads the rack and clears undo history. Save your changes first?")
+                        : qsTr("Stopping unloads the rack and clears undo history. Stop the audio engine?")
+                if (confirmQuitDialog.hasUnsavedChanges)
+                    return qsTr("Save changes to the current project before continuing?")
+                return qsTr("Plugins are currently loaded. Are you sure you want to exit?")
+            }
         }
 
         footer: Controls.DialogButtonBox {
             Controls.Button {
                 visible: confirmQuitDialog.hasUnsavedChanges
-                text: qsTr("Save & Quit")
+                text: qsTr("Save")
                 icon.name: "document-save"
                 highlighted: true
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.AcceptRole
                 onClicked: {
                     confirmQuitDialog.close();
-                    if (root.controller.file_save_and_check()) {
-                        root.quitConfirmed();
-                    }
+                    if (root.controller.file_save_and_check())
+                        confirmQuitDialog.proceed();
                 }
             }
             Controls.Button {
-                text: confirmQuitDialog.hasUnsavedChanges ? qsTr("Discard & Quit") : qsTr("Quit")
-                icon.name: "application-exit"
+                text: confirmQuitDialog.hasUnsavedChanges ? qsTr("Discard")
+                    : confirmQuitDialog.stopping ? qsTr("Stop") : qsTr("Quit")
                 Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.DestructiveRole
                 onClicked: {
                     confirmQuitDialog.close();
-                    root.quitConfirmed();
+                    confirmQuitDialog.proceed();
                 }
             }
             Controls.Button {
@@ -357,6 +372,7 @@ Item {
             Controls.Label {
                 Layout.fillWidth: true
                 font.bold: true
+                wrapMode: Text.Wrap
                 text: (recoveryDialog.recoveryData.project_display || qsTr("Untitled session"))
                     + " — " + (recoveryDialog.recoveryData.saved_at_display || "")
             }
@@ -365,7 +381,9 @@ Item {
                 wrapMode: Text.WordWrap
                 opacity: 0.72
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
-                text: qsTr("Recovering restores the snapshot without overwriting your saved project file until you explicitly save.")
+                text: recoveryDialog.recoveryData.can_overwrite
+                    ? qsTr("Recovery leaves the saved project unchanged until you save.")
+                    : qsTr("This snapshot may be missing plugins. Save the recovered project under a different name.")
             }
         }
 

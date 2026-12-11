@@ -9,6 +9,7 @@ Controls.Pane {
     id: root
     required property var controller
     required property var patchbayView
+    signal loadFile(string path)
     property var filesData: ({ folders: ["Home"], selected_folder_idx: 0, current_dir: "", can_go_up: false, entries: [] })
 
     function refreshFiles() {
@@ -106,7 +107,7 @@ Controls.Pane {
                         }
                         onDoubleClicked: {
                             if (!modelData.is_dir && root.controller.engine_running) {
-                                root.controller.load_file_url(modelData.path);
+                                root.loadFile(modelData.path);
                             }
                         }
                     }

@@ -116,6 +116,8 @@ pub mod qobject {
         #[qinvokable]
         fn file_save_as(self: Pin<&mut FrancaController>);
         #[qinvokable]
+        fn is_project_url(self: &FrancaController, path_or_url: QString) -> bool;
+        #[qinvokable]
         fn load_file_url(self: Pin<&mut FrancaController>, path_or_url: QString);
         #[qinvokable]
         fn recover_autosave(self: Pin<&mut FrancaController>);
@@ -370,6 +372,13 @@ use crate::ffi::dirs_home;
 use crate::ffi::types::*;
 use crate::logging;
 use crate::settings::FrancaSettings;
+
+fn local_file_path(raw: &str) -> PathBuf {
+    match raw.strip_prefix("file://") {
+        Some(path) => PathBuf::from(percent_decode_path(path)),
+        None => PathBuf::from(raw),
+    }
+}
 
 fn percent_decode_path(input: &str) -> String {
     let bytes = input.as_bytes();
@@ -993,14 +1002,13 @@ impl qobject::FrancaController {
         self.sync_properties();
     }
 
+    pub fn is_project_url(&self, path_or_url: QString) -> bool {
+        crate::project::is_project_file(&local_file_path(&path_or_url.to_string()))
+    }
+
     pub fn load_file_url(mut self: Pin<&mut Self>, path_or_url: QString) {
-        let raw = path_or_url.to_string();
-        let stripped = raw.strip_prefix("file://").unwrap_or(&raw);
-        let decoded = percent_decode_path(stripped);
-        self.as_mut()
-            .rust_mut()
-            .core
-            .load_project_or_file(&PathBuf::from(decoded));
+        let path = local_file_path(&path_or_url.to_string());
+        self.as_mut().rust_mut().core.load_project_or_file(&path);
         self.sync_properties();
     }
 

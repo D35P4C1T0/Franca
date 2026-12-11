@@ -221,6 +221,7 @@ class QmlRuntimeRegressionTests(unittest.TestCase):
             script.write_text(qml_source, encoding="utf-8")
             env = os.environ.copy()
             env["QT_QPA_PLATFORM"] = "offscreen"
+            env["QT_FORCE_STDERR_LOGGING"] = "1"
             env.setdefault("QT_QUICK_CONTROLS_STYLE", "Fusion")
             proc = subprocess.run(
                 [self.qml_bin, str(script)],
@@ -234,6 +235,60 @@ class QmlRuntimeRegressionTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, f"qml6 exited {proc.returncode}:\n{combined}")
             self.assertNotIn("FAIL:", combined, combined)
             self.assertIn("ALL_CHECKS_PASSED", combined, combined)
+
+    def test_unsaved_action_confirmation(self):
+        self._run_qml("""
+import QtQuick
+import QtQuick.Controls as Controls
+import "QML_DIR" as FrancaQml
+
+Controls.ApplicationWindow {
+    visible: true
+    width: 740; height: 500
+    property int calls: 0
+    QtObject {
+        id: ctrl
+        property bool project_dirty: true
+        property int plugin_count: 1
+        property bool saveOk: false
+        function file_save_and_check() { return saveOk; }
+    }
+    FrancaQml.Dialogs { id: dialogs; controller: ctrl }
+    function proceed() { calls++; }
+    function click(label) {
+        const dialog = Array.from(dialogs.data).find(d => d.proceed !== undefined);
+        for (let i = 0; i < dialog.footer.count; ++i) {
+            const button = dialog.footer.itemAt(i);
+            if (button.text === label) { button.clicked(); return; }
+        }
+        console.log("FAIL: missing button", label);
+    }
+    Timer {
+        interval: 80; running: true
+        onTriggered: {
+            dialogs.confirmAction("new", proceed);
+            click("Cancel");
+            dialogs.confirmAction("open", proceed);
+            click("Save");
+            if (calls !== 0) console.log("FAIL: cancelled or failed save continued");
+            ctrl.saveOk = true;
+            dialogs.confirmAction("new", proceed);
+            click("Save");
+            dialogs.confirmAction("open", proceed);
+            click("Discard");
+            if (calls !== 2) console.log("FAIL: confirmed action did not run");
+            ctrl.project_dirty = false;
+            dialogs.confirmAction("stop", proceed);
+            if (calls !== 2) console.log("FAIL: stopped without confirmation");
+            click("Stop");
+            dialogs.confirmAction("new", proceed);
+            if (calls !== 4) console.log("FAIL: clean project handling");
+            console.log("ALL_CHECKS_PASSED");
+            Qt.quit();
+        }
+    }
+}
+""".replace("QML_DIR", QML_DIR.as_uri()))
 
     def test_plugin_edit_slider_drag_and_layout(self):
         """Regression for parameter sliders losing drag on value change/250ms refresh + row/header layout."""

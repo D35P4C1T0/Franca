@@ -1541,7 +1541,14 @@ bool CarlaEngine::saveProject(const char* const filename, const bool setAsCurren
     // Serialize and write atomically before updating currentProjectFilename so
     // a failed save never corrupts engine session state.
     MemoryOutputStream out;
-    saveProjectInternal(out);
+    {
+#ifndef BUILD_BRIDGE_ALTERNATIVE_ARCH
+        // LV2 maps external state relative to the file being written, including autosaves.
+        const CarlaScopedValueSetter<String> folder(pData->currentProjectFolder,
+                                                   String(parentDir.getFullPathName().toRawUTF8()));
+#endif
+        saveProjectInternal(out);
+    }
 
     if (! file.replaceWithData(out.getData(), out.getDataSize()))
     {
