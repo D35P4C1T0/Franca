@@ -11,9 +11,9 @@ from sys import platform, maxsize
 # ---------------------------------------------------------------------------------------------------------------------
 # Set Version
 
-CARLA_VERSION_HEX    = 0x020591
-CARLA_VERSION_STRING = "2.6.0-alpha2"
-CARLA_VERSION_STRMIN = "2.6"
+CARLA_VERSION_HEX    = 0x020700
+CARLA_VERSION_STRING = "2.7.0"
+CARLA_VERSION_STRMIN = "2.7"
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Set Platform

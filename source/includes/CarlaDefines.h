@@ -27,9 +27,9 @@
 #endif
 
 /* Set Version */
-#define CARLA_VERSION_HEX    0x020591
-#define CARLA_VERSION_STRING "2.6.0-alpha2"
-#define CARLA_VERSION_STRMIN "2.6"
+#define CARLA_VERSION_HEX    0x020700
+#define CARLA_VERSION_STRING "2.7.0"
+#define CARLA_VERSION_STRMIN "2.7"
 
 /* Check OS */
 #if defined(WIN64) || defined(_WIN64) || defined(__WIN64__) || defined(_M_ARM64)
