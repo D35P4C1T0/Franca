@@ -79,7 +79,7 @@ LINK_FLAGS   += $(WATER_LIBS)
 
 ifeq ($(HAVE_YSFX),true)
 LIBS_native += $(MODULEDIR)/ysfx.a
-LINK_FLAGS  += $(YSFX_GRAPHICS_LIBS)
+NATIVE_LINK_FLAGS += $(YSFX_GRAPHICS_LIBS)
 endif
 
 ifeq ($(JACKBRIDGE_DIRECT),true)
@@ -91,7 +91,7 @@ LINK_FLAGS += $(X11_LIBS)
 # ---------------------------------------------------------------------------------------------------------------------
 
 NATIVE_BUILD_FLAGS  = $(NATIVE_PLUGINS_FLAGS)
-NATIVE_LINK_FLAGS   = $(NATIVE_PLUGINS_LIBS)
+NATIVE_LINK_FLAGS  += $(NATIVE_PLUGINS_LIBS)
 
 NATIVE_BUILD_FLAGS += $(LIBLO_FLAGS)
 NATIVE_LINK_FLAGS  += $(LIBLO_LIBS)

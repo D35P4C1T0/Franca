@@ -78,7 +78,7 @@ LINK_FLAGS   += $(LIBDL_LIBS)
 
 ifeq ($(HAVE_YSFX),true)
 LIBS_native  += $(MODULEDIR)/ysfx.a
-LINK_FLAGS   += $(YSFX_GRAPHICS_LIBS)
+NATIVE_LINK_FLAGS += $(YSFX_GRAPHICS_LIBS)
 endif
 
 ifeq ($(BUILDING_FOR_WINE),true)
