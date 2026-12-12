@@ -100,6 +100,7 @@ OBJS += $(OBJDIR)/thirdparty/WDL/source/WDL/win32_utf8.c.o
 endif
 
 ifeq ($(HAVE_YSFXGUI),true)
+OBJS += $(OBJDIR)/sources/ysfx_parse_menu.cpp.o
 OBJS += $(OBJDIR)/sources/lice_stb/lice_stb_loaders.cpp.o
 OBJS += $(OBJDIR)/sources/lice_stb/lice_stb_bmp.cpp.o
 OBJS += $(OBJDIR)/sources/lice_stb/lice_stb_gif.cpp.o
@@ -150,6 +151,8 @@ endif # HAVE_YSFXGUI
 all: $(MODULEDIR)/$(MODULENAME).a
 
 # ---------------------------------------------------------------------------------------------------------------------
+
+$(OBJS): $(CWD)/Makefile.deps.mk
 
 clean:
 	rm -f $(OBJS) $(MODULEDIR)/$(MODULENAME)*.a

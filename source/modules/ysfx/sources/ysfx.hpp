@@ -66,7 +66,7 @@ struct ysfx_s {
 
     bool is_freshly_compiled = false;
     bool must_compute_init = false;
-    bool must_compute_slider = false;
+    std::atomic<bool> must_compute_slider{false};
 
     std::unordered_map<ysfx_real *, uint32_t> slider_of_var;
 

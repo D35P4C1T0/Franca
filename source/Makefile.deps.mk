@@ -176,11 +176,9 @@ endif
 
 ifeq ($(MACOS_OR_WASM_OR_WINDOWS),true)
 HAVE_DGL     = true
-HAVE_YSFXGUI = true
 else
 HAVE_DBUS    = $(shell $(PKG_CONFIG) --exists dbus-1 && echo true)
 HAVE_DGL     = $(shell $(PKG_CONFIG) --exists gl x11 xcursor xext xrandr && echo true)
-HAVE_YSFXGUI = $(shell $(PKG_CONFIG) --exists freetype2 fontconfig gl x11 && echo true)
 HAVE_X11     = $(shell $(PKG_CONFIG) --exists x11 && echo true)
 HAVE_XCURSOR = $(shell $(PKG_CONFIG) --exists xcursor && echo true)
 HAVE_XEXT    = $(shell $(PKG_CONFIG) --exists xext && echo true)
@@ -194,9 +192,6 @@ endif
 
 # NOTE opt-out rather than opt-in
 HAVE_YSFX = true
-
-# NOTE not yet implemented, disabled for now
-HAVE_YSFXGUI = false
 
 ifeq ($(UNIX),true)
 ifneq ($(MACOS),true)
@@ -483,17 +478,14 @@ SNDFILE_FLAGS = $(shell $(PKG_CONFIG) --cflags sndfile)
 SNDFILE_LIBS  = $(shell $(PKG_CONFIG) --libs sndfile)
 endif
 
-# ifeq ($(HAVE_YSFXGUI),true)
-# ifeq ($(MACOS),true)
-# YSFX_LIBS  = -framework Cocoa -framework Carbon -framework Metal -framework Foundation
-# else ifeq ($(WASM),true)
-# # TODO
-# YSFX_LIBS  =
-# else
-# YSFX_FLAGS = $(shell $(PKG_CONFIG) --cflags freetype2 fontconfig)
-# YSFX_LIBS  = $(shell $(PKG_CONFIG) --libs freetype2 fontconfig gl x11)
-# endif
-# endif
+ifeq ($(LINUX)$(HAVE_QT6)$(HAVE_YSFX),truetruetrue)
+HAVE_YSFXGUI := $(shell $(PKG_CONFIG) --exists freetype2 fontconfig gl x11 && echo true)
+endif
+ifeq ($(HAVE_YSFXGUI),true)
+YSFX_FLAGS = -DHAVE_YSFXGUI $(shell $(PKG_CONFIG) --cflags freetype2 fontconfig)
+YSFX_GRAPHICS_LIBS = $(shell $(PKG_CONFIG) --libs freetype2 fontconfig gl x11)
+YSFX_LIBS = $(YSFX_GRAPHICS_LIBS) $(QT6_LIBS)
+endif
 
 ifeq ($(HAVE_X11),true)
 X11_FLAGS = $(shell $(PKG_CONFIG) --cflags x11)

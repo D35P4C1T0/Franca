@@ -691,7 +691,7 @@ static const CarlaCachedPluginInfo* get_cached_plugin_jsfx(const CB::CarlaJsfxUn
 
     info.hints    = 0;
 
-#if 0 // TODO(jsfx) when supporting custom graphics
+#ifdef HAVE_YSFXGUI
     if (ysfx_has_section(effect.get(), ysfx_section_gfx))
         info.hints |= CB::PLUGIN_HAS_CUSTOM_UI;
 #endif

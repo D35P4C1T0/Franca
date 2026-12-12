@@ -2,8 +2,6 @@
 // SPDX-FileCopyrightText: 2011-2025 Filipe Coelho <falktx@falktx.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// TODO(jsfx) graphics section
-
 #include "CarlaPluginInternal.hpp"
 #include "CarlaEngine.hpp"
 
@@ -15,6 +13,10 @@
 
 #include "water/files/File.h"
 #include "water/text/StringArray.h"
+
+#if defined(HAVE_YSFXGUI) && !defined(BUILD_BRIDGE)
+# include "CarlaJsfxEditor.hpp"
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -53,6 +55,10 @@ public:
     {
         carla_debug("CarlaPluginJSFX::~CarlaPluginJSFX()");
 
+#if defined(HAVE_YSFXGUI) && !defined(BUILD_BRIDGE)
+        if (fEditor)
+            fEditor->deleteLater();
+#endif
         pData->singleMutex.lock();
         pData->masterMutex.lock();
 
@@ -876,7 +882,7 @@ public:
                         int32_t parameterIndex = fMapOfSliderToParameter[rindex];
                         CARLA_SAFE_ASSERT_CONTINUE(parameterIndex != -1);
 
-                        const float newValue = static_cast<float>(ysfx_slider_get_value(fEffect, (uint32_t)parameterIndex));
+                        const float newValue = static_cast<float>(ysfx_slider_get_value(fEffect, rindex));
                         setParameterValueRT((uint32_t)parameterIndex, newValue, 0, true);
                     }
                 }
@@ -984,13 +990,12 @@ public:
                 return false;
             }
 
-            // TODO(jsfx) adapt when implementing these features
-            const int compileFlags = 0
-                //| ysfx_compile_no_serialize
-                | ysfx_compile_no_gfx
-                ;
-
-            if (! ysfx_compile(fEffect, compileFlags))
+#if defined(HAVE_YSFXGUI) && !defined(BUILD_BRIDGE)
+            if (ysfx_has_section(fEffect, ysfx_section_gfx) && ysfx_compile(fEffect, 0))
+                pData->hints |= PLUGIN_HAS_CUSTOM_UI | PLUGIN_NEEDS_UI_MAIN_THREAD;
+            else
+#endif
+            if (!ysfx_compile(fEffect, ysfx_compile_no_gfx))
             {
                 pData->engine->setLastError("Failed to compile JSFX");
                 return false;
@@ -1045,7 +1050,47 @@ public:
         return true;
     }
 
+#if defined(HAVE_YSFXGUI) && !defined(BUILD_BRIDGE)
+    void showCustomUI(const bool show) override
+    {
+        if (!show)
+        {
+            if (fEditor)
+                fEditor->hide();
+            return;
+        }
+        if (!(pData->hints & PLUGIN_HAS_CUSTOM_UI) || !qobject_cast<QApplication*>(QCoreApplication::instance()))
+        {
+            pData->engine->callback(true, true, ENGINE_CALLBACK_UI_STATE_CHANGED, pData->id, -1, 0, 0, 0.0f, nullptr);
+            return;
+        }
+        if (!fEditor)
+        {
+            fEditor = new QScrollArea;
+            new CarlaJsfxEditor(fEffect, fEditor);
+        }
+        fEditor->setWindowTitle(QString::fromUtf8(pData->name));
+        fEditor->show();
+        fEditor->raise();
+        fEditor->widget()->setFocus();
+    }
+
+    void uiIdle() override
+    {
+        CarlaPlugin::uiIdle();
+        if (fEditor && !fEditor->isVisible())
+        {
+            fEditor->deleteLater();
+            fEditor = nullptr;
+            pData->engine->callback(true, true, ENGINE_CALLBACK_UI_STATE_CHANGED, pData->id, 0, 0, 0, 0.0f, nullptr);
+        }
+    }
+#endif
+
 private:
+#if defined(HAVE_YSFXGUI) && !defined(BUILD_BRIDGE)
+    QScrollArea* fEditor = nullptr;
+#endif
     ysfx_t* fEffect;
     ysfx_state_t* fEffectState;
     CarlaJsfxUnit fUnit;

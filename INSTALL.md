@@ -2,7 +2,7 @@
 
 Use a C and C++ toolchain, Make, pkg-config, Rust with Cargo, Qt 6 development tools including Qt Declarative, and KDE Kirigami. Plasma Integration supplies the Qt platform theme on KDE Plasma. Install Python and the PyQt6 or PyQt5 build tools for the plugin editors included by `make install`.
 
-Run `make features` to check which drivers, plugin formats, and editors will be available. For full Linux hosting support, build with liblo, libmagic, FluidSynth, libsndfile, ALSA, PulseAudio, and the X11 and OpenGL libraries.
+For native JSFX editors, install the FreeType, Fontconfig, OpenGL and X11 development files before building. Run `make features` to check which drivers, plugin formats, and editors will be available. For full Linux hosting support, build with liblo, libmagic, FluidSynth, libsndfile, ALSA, PulseAudio, and the X11 and OpenGL libraries.
 
 From the `main` source directory, build and launch the desktop app.
 

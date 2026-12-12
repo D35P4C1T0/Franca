@@ -1090,9 +1090,8 @@ void ysfx_process_generic(ysfx_t *fx, const Real *const *ins, Real *const *outs,
         *fx->var.num_ch = (EEL_F)num_ins;
 
         // compute @slider if needed
-        if (fx->must_compute_slider) {
+        if (fx->must_compute_slider.exchange(false)) {
             NSEEL_code_execute(fx->code.slider.get());
-            fx->must_compute_slider = false;
         }
 
         // compute @block

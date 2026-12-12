@@ -417,6 +417,9 @@ check-ui-contracts:
 
 check-ui-smoke: backend discovery franca-ui
 	python3 scripts/ui_smoke.py
+ifeq ($(HAVE_YSFXGUI)$(FRONTEND_TYPE),true6)
+	python3 source/tests/test_jsfx_editor.py
+endif
 
 stoat:
 	stoat --recursive ./build/ --suppression ./data/stoat-supression.txt --whitelist ./data/stoat-whitelist.txt --graph-view ./data/stoat-callgraph.png

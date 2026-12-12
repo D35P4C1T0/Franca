@@ -96,7 +96,7 @@ NATIVE_LINK_FLAGS += $(LIBLO_LIBS)
 NATIVE_LINK_FLAGS += $(MAGIC_LIBS)
 NATIVE_LINK_FLAGS += $(X11_LIBS)
 
-LINK_FLAGS += $(YSFX_GRAPHICS_LIBS)
+LINK_FLAGS += $(YSFX_LIBS)
 
 ifeq ($(MACOS),true)
 SYMBOLS_NATIVE  = -Wl,-exported_symbol,_carla_get_native_rack_plugin

@@ -39,7 +39,7 @@ jobs:
             ca-certificates curl git \
             build-essential cmake pkg-config clang libclang-dev patchelf desktop-file-utils file zstd xvfb \
             g++-multilib libx11-6:i386 libxext6:i386 \
-            libasound2-dev libfluidsynth-dev libgl-dev liblo-dev libmagic-dev \
+            libasound2-dev libfluidsynth-dev libfontconfig-dev libfreetype-dev libgl-dev liblo-dev libmagic-dev \
             libpulse-dev libsdl2-dev libsndfile1-dev libjack-jackd2-dev \
             libx11-dev libxcursor-dev libxext-dev libxrandr-dev \
             qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
@@ -75,6 +75,7 @@ jobs:
           make check-franca
           make check-rust-ui
           make check-ui-contracts
+          QT_QPA_PLATFORM=offscreen python3 source/tests/test_jsfx_editor.py
           QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/ui_smoke.py -v
 
       - name: Package Linux tarball and AppImage

@@ -61,6 +61,8 @@ all: $(TARGETS)
 
 # ---------------------------------------------------------------------------------------------------------------------
 
+$(OBJDIR)/CachedPlugins.cpp.o: $(CWD)/Makefile.deps.mk
+
 clean:
 	rm -f $(OBJS) $(TARGETS)
 

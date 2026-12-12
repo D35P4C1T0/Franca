@@ -28,6 +28,11 @@
 
 #define REAPER_GET_INTERFACE(opaque) ((opaque) ? (ysfx_t *)(opaque) : nullptr)
 
+static EEL_F NSEEL_CGEN_CALL ysfx_api_get_host_numchan(void *opaque, INT_PTR, EEL_F **)
+{
+    return ysfx_get_num_inputs(REAPER_GET_INTERFACE(opaque));
+}
+
 static EEL_F *NSEEL_CGEN_CALL ysfx_api_spl(void *opaque, EEL_F *n_)
 {
     //NOTE: callable from @gfx thread
@@ -82,6 +87,8 @@ static EEL_F NSEEL_CGEN_CALL ysfx_api_slider_automate(void *opaque, EEL_F *mask_
         mask = ysfx_eel_round<uint64_t>(std::fabs(*mask_or_slider_));
 
     fx->slider.automate_mask |= mask;
+    if (ysfx_get_thread_id() == ysfx_thread_id_gfx)
+        fx->must_compute_slider = true;
     fx->slider.change_mask |= mask;
     return 0;
 }
@@ -99,6 +106,8 @@ static EEL_F NSEEL_CGEN_CALL ysfx_api_sliderchange(void *opaque, EEL_F *mask_or_
     else
         mask = ysfx_eel_round<uint64_t>(std::fabs(*mask_or_slider_));
 
+    if (ysfx_get_thread_id() == ysfx_thread_id_gfx)
+        fx->must_compute_slider = true;
     fx->slider.change_mask |= mask;
     return 0;
 }
@@ -419,6 +428,7 @@ static EEL_F NSEEL_CGEN_CALL ysfx_api_midirecv_str(void *opaque, EEL_F *offset_,
 //------------------------------------------------------------------------------
 void ysfx_api_init_reaper()
 {
+    NSEEL_addfunc_varparm("get_host_numchan", 0, NSEEL_PProc_THIS, &ysfx_api_get_host_numchan);
     NSEEL_addfunc_retptr("spl", 1, NSEEL_PProc_THIS, &ysfx_api_spl);
     NSEEL_addfunc_retptr("slider", 1, NSEEL_PProc_THIS, &ysfx_api_slider);
 
