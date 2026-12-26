@@ -2,19 +2,19 @@
   font-family: Plex;
   font-weight: 400;
   font-display: swap;
-  src: url(assets/fonts/ibm-plex-sans-400.woff2);
+  src: url(assets/fonts/ibm-plex-sans-400.woff2) format("woff2");
 }
 @font-face {
   font-family: Plex;
   font-weight: 600;
   font-display: swap;
-  src: url(assets/fonts/ibm-plex-sans-600.woff2);
+  src: url(assets/fonts/ibm-plex-sans-600.woff2) format("woff2");
 }
 @font-face {
   font-family: Mono;
   font-weight: 400;
   font-display: swap;
-  src: url(assets/fonts/ibm-plex-mono-400.woff2);
+  src: url(assets/fonts/ibm-plex-mono-400.woff2) format("woff2");
 }
 * {
   box-sizing: border-box;
@@ -57,8 +57,13 @@ button {
 }
 button:hover,
 .btn:hover {
-  filter: brightness(0.91);
   text-decoration: none;
+}
+.btn:hover {
+  background: #b0e84f;
+}
+.hero button:hover {
+  color: var(--ink);
 }
 button:focus-visible,
 a:focus-visible {
@@ -179,6 +184,9 @@ footer a {
 .files .btn:not(:first-child) {
   color: inherit;
   border: 1px solid currentColor;
+  background: none;
+}
+.files .btn:not(:first-child):hover {
   background: none;
 }
 .files a:hover {
@@ -436,10 +444,15 @@ h1 em {
   margin-top: 16px;
   border-radius: 11px 11px 0 0;
   box-shadow: 0 0 45px #04080799;
-  clip-path: inset(0 0 0 0 round 10px 10px 0 0);
+}
+#features {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 760px;
 }
 #install {
   background: #121815;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 footer {
   color: var(--muted);

@@ -201,6 +201,9 @@ debug:
 
 # ---------------------------------------------------------------------------------------------------------------------
 
+.PHONY: objs
+objs: $(OBJS_lv2)
+
 native:  $(BINDIR)/$(MODULENAME)-native$(APP_EXT) $(BINDIR)/$(MODULENAME)-lv2$(LIB_EXT)
 arm32:   $(BINDIR)/$(MODULENAME)-arm32
 posix32: $(BINDIR)/$(MODULENAME)-posix32

@@ -10,7 +10,7 @@ pub mod qobject {
         include!("cxx-qt-lib/core/qlist/qlist_i32.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
 
-        include!("cpp/qt_boot.h");
+        include!("franca-ui/qt_boot.h");
         #[namespace = "franca_qt"]
         pub fn run_qt_app() -> i32;
     }

@@ -36,6 +36,7 @@ fn main() {
         .qml_files(qml_files);
 
     CxxQtBuilder::new_qml_module(qml_module)
+        .crate_include_root(Some("cpp".to_string()))
         .qt_module("Gui")
         .qt_module("Widgets")
         .qt_module("Quick")

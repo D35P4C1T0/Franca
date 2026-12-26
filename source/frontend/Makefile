@@ -153,6 +153,9 @@ UIs += \
 
 # ---------------------------------------------------------------------------------------------------------------------
 
+.PHONY: objs
+objs: $(OBJS)
+
 all: $(BINDIR)/libcarla_frontend$(LIB_EXT) $(QMs) $(RES) $(UIs)
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -214,7 +217,7 @@ ifeq ($(MACOS),true)
 endif
 
 $(OBJDIR)/%.cpp.o: %.cpp $(UIs)
-	-@mkdir -p $(shell dirname $@)
+	-@mkdir -p $(dir $@)
 	@echo "Compiling $<"
 	$(SILENT)$(CXX) $< $(BUILD_CXX_FLAGS) $(QT_CXX_FLAGS) -c -o $@
 
