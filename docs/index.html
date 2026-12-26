@@ -8,10 +8,22 @@
       name="description"
       content="Franca is an open-source, rack-based audio plugin host for Linux, forked from Carla, for systemwide audio processing over PipeWire and JACK."
     />
-    <link rel="icon" type="image/png" href="assets/franca.png" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%230b0e0e'/%3E%3Cg fill='none' stroke='%23c2fb5c' stroke-width='4.2' stroke-linecap='round'%3E%3Cpath d='M8 29V12a5 5 0 0 1 5-5h14M8 18h13'/%3E%3Ccircle cx='27' cy='7' r='1.7'/%3E%3Ccircle cx='21' cy='18' r='1.7'/%3E%3C/g%3E%3C/svg%3E"
+    />
+    <link rel="preload" href="assets/fonts/ibm-plex-sans-600.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="assets/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="assets/fonts/ibm-plex-mono-400.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="style.css?v=workspace" />
   </head>
   <body id="top">
+    <svg hidden aria-hidden="true">
+      <symbol id="icon-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5" />
+      </symbol>
+    </svg>
     <a class="skip-link" href="#content">Skip to content</a>
     <nav class="wrap">
       <a class="brand" href="#top"
@@ -52,8 +64,7 @@
           <div class="actions">
             <a class="btn" href="#install"
               >Get Franca
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5" /></svg></a
+              <svg aria-hidden="true"><use href="#icon-dl" /></svg></a
             ><a href="#features">Explore features</a>
           </div>
         </div>
@@ -102,12 +113,31 @@
         <div class="screenshots">
           <a href="assets/rack-dark.png">
             <span class="mono">Rack</span>
-            <img width="1180" height="720" src="assets/rack-dark.png" alt="Five plugins in a voice processing chain" />
+            <picture>
+              <source srcset="assets/rack-dark.webp" type="image/webp" />
+              <img
+                width="1180"
+                height="720"
+                loading="lazy"
+                decoding="async"
+                src="assets/rack-dark.png"
+                alt="Five plugins in a voice processing chain"
+              />
+            </picture>
           </a>
           <a href="assets/patchbay-live-keys.png">
             <span class="mono">Patchbay</span>
-            <img width="1180" height="720" src="assets/patchbay-live-keys.png"
-              alt="Stereo audio routed through dynamics and delay, mixed with a MIDI-controlled electric piano at the limiter" />
+            <picture>
+              <source srcset="assets/patchbay-live-keys.webp" type="image/webp" />
+              <img
+                width="1180"
+                height="720"
+                loading="lazy"
+                decoding="async"
+                src="assets/patchbay-live-keys.png"
+                alt="Stereo audio routed through dynamics and delay, mixed with a MIDI-controlled electric piano at the limiter"
+              />
+            </picture>
           </a>
         </div>
       </section>
@@ -119,36 +149,15 @@
             <a
               class="btn"
               href="https://github.com/D35P4C1T0/Franca/releases/download/v2.7.1/Franca-2.7.1-x86_64.AppImage"
-              >AppImage<svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5" /></svg></a
+              >AppImage<svg aria-hidden="true"><use href="#icon-dl" /></svg></a
             ><a
               class="btn"
               href="https://github.com/D35P4C1T0/Franca/releases/download/v2.7.1/Franca-2.7.1-x86_64.flatpak"
-              >Flatpak<svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5" /></svg></a
+              >Flatpak<svg aria-hidden="true"><use href="#icon-dl" /></svg></a
             ><a
               class="btn"
               href="https://github.com/D35P4C1T0/Franca/releases/download/v2.7.1/Franca-2.7.1-linux-x86_64.tar.gz"
-              >Tarball<svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5" /></svg></a
+              >Tarball<svg aria-hidden="true"><use href="#icon-dl" /></svg></a
             ><a class="btn" href="https://github.com/D35P4C1T0/Franca/releases/tag/v2.7.1">Release notes</a>
           </div>
         </div>
@@ -166,26 +175,56 @@
         ><a href="https://github.com/D35P4C1T0/Franca">GitHub</a>
       </div>
     </footer>
-    <script src="assets/vendor/anime-5.0.1.min.js"></script>
     <script>
       const c = document.querySelector("canvas"),
         ctx = c.getContext("2d"),
-        toggle = document.querySelector(".hero button");
+        toggle = document.querySelector(".hero button"),
+        spec = document.querySelector(".spec");
       const motionIcon = toggle.querySelector("path");
       const motionLabel = toggle.appendChild(document.createTextNode(""));
       const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-      const wave = { phase: 0 };
-      let run = !reduced.matches,
-        visible = false;
-
       const mobile = matchMedia("(max-width: 950px)");
-      let frame, columns;
+      const cycle = 10 * Math.PI;
+      let phase = 0,
+        run = !reduced.matches,
+        heroVisible = false,
+        specVisible = false,
+        rafId = 0,
+        lastTs = 0;
 
-      // Cache the gradient and spatial part of each sine wave at display resolution.
-      function prepare(width, height, compact) {
+      let canvasW = 0,
+        canvasH = 0,
+        curScale = 1,
+        curCompact = mobile.matches,
+        frame,
+        pixels8,
+        pixels32,
+        blankBuf,
+        colAlpha,
+        sinAArr,
+        cosAArr,
+        sinBArr,
+        cosBArr,
+        sinCArr,
+        cosCArr,
+        lineV,
+        lineBase,
+        lineOp,
+        firstX = 0,
+        prevMinRow = 0,
+        prevMaxRow = 0;
+
+      // Pre-bake gradient RGB and spatial trig terms at display resolution.
+      function prepare(width, height, scale, compact) {
         c.width = width;
         c.height = height;
+        curScale = scale;
+        curCompact = compact;
         frame = ctx.createImageData(width, height);
+        pixels8 = frame.data;
+        pixels32 = new Uint32Array(pixels8.buffer);
+        blankBuf = new Uint32Array(width * height);
+
         const left = compact ? -0.12 * width : 0;
         const g = ctx.createLinearGradient(left, 0, width, 0);
         g.addColorStop(0, "#ccff6400");
@@ -196,136 +235,214 @@
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, width, 1);
         const colors = ctx.getImageData(0, 0, width, 1).data;
-        columns = Array.from({ length: width }, (_, x) => {
-          const t = (x + 0.5 - left) / (width - left);
-          const envelope = Math.exp(-10 * (t - 0.65) ** 2);
-          return {
-            red: colors[4 * x], green: colors[4 * x + 1], blue: colors[4 * x + 2],
-            alpha: colors[4 * x + 3] / 255,
-            sinA: 0.72 * envelope * Math.sin(9.3 * t),
-            cosA: 0.72 * envelope * Math.cos(9.3 * t),
-            sinB: 0.31 * envelope * Math.sin(17 * t),
-            cosB: 0.31 * envelope * Math.cos(17 * t),
-            sinC: 0.17 * Math.sin(13 * t),
-            cosC: 0.17 * Math.cos(13 * t),
-          };
-        });
-      }
 
-      function paint() {
-        const { phase } = wave;
-        const w = c.clientWidth, h = c.clientHeight;
-        if (!w || !h) return;
-        // Limit pixel work on large displays without dropping any curves.
-        const scale = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(1_600_000 / (w * h))));
-        const width = Math.round(w * scale), height = Math.round(h * scale);
-        const compact = mobile.matches;
-        if (!frame || c.width !== width || c.height !== height) prepare(width, height, compact);
-        const pixels = frame.data;
-        pixels.fill(0);
         const y0 = compact ? height - 147 * scale : height * 0.49;
         const amp = compact ? 93 * scale : height * 0.35;
         const lines = compact ? 48 : 64;
+
+        const rowRGB = new Uint32Array(width);
+        colAlpha = new Float64Array(width);
+        sinAArr = new Float64Array(width);
+        cosAArr = new Float64Array(width);
+        sinBArr = new Float64Array(width);
+        cosBArr = new Float64Array(width);
+        sinCArr = new Float64Array(width);
+        cosCArr = new Float64Array(width);
+        firstX = width;
+
+        for (let x = 0; x < width; x++) {
+          const t = (x + 0.5 - left) / (width - left);
+          const envelope = Math.exp(-10 * (t - 0.65) ** 2);
+          const a = colors[4 * x + 3];
+          if (a > 0 && firstX === width) firstX = x;
+          rowRGB[x] = colors[4 * x] | (colors[4 * x + 1] << 8) | (colors[4 * x + 2] << 16);
+          colAlpha[x] = a / 255;
+          sinAArr[x] = 0.72 * envelope * Math.sin(9.3 * t) * amp;
+          cosAArr[x] = 0.72 * envelope * Math.cos(9.3 * t) * amp;
+          sinBArr[x] = 0.31 * envelope * Math.sin(17 * t) * amp;
+          cosBArr[x] = 0.31 * envelope * Math.cos(17 * t) * amp;
+          sinCArr[x] = 0.17 * Math.sin(13 * t) * amp;
+          cosCArr[x] = 0.17 * Math.cos(13 * t) * amp;
+        }
+        for (let row = 0; row < height; row++) blankBuf.set(rowRGB, row * width);
+        pixels32.set(blankBuf);
+
+        lineV = new Float64Array(lines);
+        lineBase = new Float64Array(lines);
+        lineOp = new Float64Array(lines);
         for (let j = 0; j < lines; j++) {
           const v = j / (lines - 1);
+          lineV[j] = v;
+          lineBase[j] = y0 + (v - 0.5) * amp * 0.25;
+          lineOp[j] = 0.25 + 0.3 * Math.sin(v * Math.PI);
+        }
+        prevMinRow = 0;
+        prevMaxRow = height;
+      }
+
+      function updateLayout() {
+        canvasW = c.clientWidth;
+        canvasH = c.clientHeight;
+        if (!canvasW || !canvasH) return;
+        const scale = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(1_600_000 / (canvasW * canvasH))));
+        const width = Math.round(canvasW * scale),
+          height = Math.round(canvasH * scale);
+        const compact = mobile.matches;
+        if (!frame || c.width !== width || c.height !== height || curCompact !== compact) {
+          prepare(width, height, scale, compact);
+        }
+        paint();
+      }
+
+      function paint() {
+        if (!frame) return;
+        const width = c.width,
+          height = c.height,
+          lines = lineV.length,
+          radius = 0.55 * curScale + 0.5,
+          stride = width << 2;
+
+        if (prevMaxRow > prevMinRow) {
+          pixels32.set(blankBuf.subarray(prevMinRow * width, prevMaxRow * width), prevMinRow * width);
+        }
+
+        let minRow = height,
+          maxRow = 0;
+        for (let j = 0; j < lines; j++) {
+          const v = lineV[j];
           const a = phase + v * 3.1,
             b = phase * 0.6 - v * 2.9,
             offset = phase + v * 2;
-          const sinA = Math.sin(a), cosA = Math.cos(a);
-          const sinB = Math.sin(b), cosB = Math.cos(b);
-          const sinC = Math.sin(offset), cosC = Math.cos(offset);
-          const baseline = y0 + (v - 0.5) * amp * 0.25;
-          const opacity = 0.25 + 0.3 * Math.sin(v * Math.PI);
-          let previous;
-          for (let x = 0; x < width; x++) {
-            const point = columns[x];
-            const signal =
-              point.sinA * cosA + point.cosA * sinA +
-              point.sinB * cosB + point.cosB * sinB +
-              point.sinC * cosC + point.cosC * sinC;
-            const y = baseline + amp * signal;
-            // Cover the stroke perpendicular to its slope, smoothing only the edges.
-            const slope = x ? y - previous : 0;
+          const sinA = Math.sin(a),
+            cosA = Math.cos(a);
+          const sinB = Math.sin(b),
+            cosB = Math.cos(b);
+          const sinC = Math.sin(offset),
+            cosC = Math.cos(offset);
+          const baseline = lineBase[j],
+            opacity = lineOp[j];
+          let previous = 0;
+          for (let x = firstX; x < width; x++) {
+            const y =
+              baseline +
+              sinAArr[x] * cosA +
+              cosAArr[x] * sinA +
+              sinBArr[x] * cosB +
+              cosBArr[x] * sinB +
+              sinCArr[x] * cosC +
+              cosCArr[x] * sinC;
+            const slope = x > firstX ? y - previous : 0;
             previous = y;
-            const normal = 1 / Math.sqrt(1 + slope * slope);
-            const radius = 0.55 * scale + 0.5;
-            const start = Math.max(0, Math.floor(y - radius / normal));
-            const end = Math.min(height, Math.ceil(y + radius / normal));
-            for (let row = start; row < end; row++) {
-              const coverage = Math.min(1, radius - Math.abs(row + 0.5 - y) * normal);
-              if (coverage <= 0) continue;
-              const i = 4 * (row * width + x);
-              pixels[i] = point.red;
-              pixels[i + 1] = point.green;
-              pixels[i + 2] = point.blue;
-              pixels[i + 3] += (255 - pixels[i + 3]) * point.alpha * opacity * coverage;
+            const invNormal = Math.sqrt(1 + slope * slope);
+            const normal = 1 / invNormal;
+            const span = radius * invNormal;
+            let start = Math.floor(y - span);
+            let end = Math.ceil(y + span);
+            if (start < 0) start = 0;
+            if (end > height) end = height;
+            if (start < minRow) minRow = start;
+            if (end > maxRow) maxRow = end;
+            const alphaScale = colAlpha[x] * opacity;
+            let idx = ((start * width + x) << 2) + 3;
+            for (let row = start; row < end; row++, idx += stride) {
+              const d = row + 0.5 - y;
+              const cov = radius - (d < 0 ? -d : d) * normal;
+              if (cov > 0) {
+                const cur = pixels8[idx];
+                pixels8[idx] = cur + (255 - cur) * alphaScale * (cov < 1 ? cov : 1);
+              }
             }
           }
         }
-        ctx.putImageData(frame, 0, 0);
+
+        const dirtyTop = Math.min(prevMinRow, minRow);
+        const dirtyBottom = Math.max(prevMaxRow, maxRow);
+        if (dirtyBottom > dirtyTop) {
+          ctx.putImageData(frame, 0, 0, 0, dirtyTop, width, dirtyBottom - dirtyTop);
+        }
+        prevMinRow = minRow;
+        prevMaxRow = maxRow;
       }
 
-      new ResizeObserver(paint).observe(c);
+      function tick(ts) {
+        if (!rafId) return;
+        if (lastTs) phase = (phase + Math.min(ts - lastTs, 100) * 0.00048) % cycle;
+        lastTs = ts;
+        paint();
+        rafId = requestAnimationFrame(tick);
+      }
 
-      // Five turns bring both the full-speed and 0.6-speed waves back into phase.
-      const cycle = 10 * Math.PI;
-      const waveform = anime.animate(wave, {
-        phase: cycle,
-        duration: cycle / 0.00048,
-        ease: "linear",
-        frameRate: 60,
-        loop: true,
-        autoplay: false,
-        onRender: paint,
-      });
+      function startWave() {
+        if (rafId) return;
+        lastTs = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function stopWave() {
+        if (!rafId) return;
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        lastTs = 0;
+      }
+
+      new ResizeObserver(updateLayout).observe(c);
+      mobile.addEventListener("change", updateLayout);
 
       // Two identical lists make the end of each pass match its first frame.
       const track = document.querySelector(".format-track");
       const copy = track.firstElementChild.cloneNode(true);
       copy.setAttribute("aria-hidden", "true");
       track.append(copy);
-      const scrollFormats = anime.waapi.animate(track, {
-        transform: ["translateX(0%)", "translateX(-50%)"],
-        duration: 48000,
-        ease: "linear",
-        loop: true,
-        autoplay: false,
-      });
-
+      const scrollFormats = track.animate(
+        [{ transform: "translateX(0%)" }, { transform: "translateX(-50%)" }],
+        { duration: 48000, iterations: Infinity, easing: "linear" }
+      );
+      scrollFormats.pause();
       track.parentElement.classList.add("scrolling");
 
       const entrances = new Set();
-      function reveal(targets) {
+      function reveal(selector) {
         if (!run || reduced.matches) return;
-        const entrance = anime.animate(targets, {
-          opacity: [0, 1],
-          y: [14, 0],
-          duration: 540,
-          delay: anime.stagger(65),
-          ease: "outCubic",
-          onComplete: (animation) => entrances.delete(animation),
+        document.querySelectorAll(selector).forEach((el, i) => {
+          const anim = el.animate(
+            [
+              { opacity: 0, transform: "translateY(14px)" },
+              { opacity: 1, transform: "none" },
+            ],
+            {
+              duration: 540,
+              delay: i * 65,
+              easing: "cubic-bezier(0.33, 1, 0.68, 1)",
+              fill: "both",
+            }
+          );
+          entrances.add(anim);
+          anim.onfinish = anim.oncancel = () => entrances.delete(anim);
         });
-        entrances.add(entrance);
       }
 
       function syncMotion() {
-        if (run && !reduced.matches) scrollFormats.play();
+        const active = run && !reduced.matches && !document.hidden;
+        if (active && specVisible) scrollFormats.play();
         else scrollFormats.pause();
-        if (run && visible) waveform.resume();
-        else waveform.pause();
-        if (!run) entrances.forEach((animation) => animation.complete());
+        if (active && heroVisible) startWave();
+        else stopWave();
+        if (!run) entrances.forEach((anim) => anim.finish());
         motionIcon.setAttribute("d", run ? "M4 3h3v10H4zM9 3h3v10H9z" : "M4 2l10 6-10 6z");
         motionLabel.data = run ? "Pause motion" : "Play motion";
       }
+
       toggle.hidden = false;
       toggle.onclick = () => {
         run = !run;
         syncMotion();
       };
-      reduced.onchange = () => {
+      reduced.addEventListener("change", () => {
         run = !reduced.matches;
         syncMotion();
-      };
+      });
+      document.addEventListener("visibilitychange", syncMotion);
+
       reveal(".hero .wrap > *");
       new IntersectionObserver(([entry], observer) => {
         if (!entry.isIntersecting) return;
@@ -334,9 +451,16 @@
       }).observe(document.querySelector(".grid"));
 
       new IntersectionObserver(([entry]) => {
-        visible = entry.isIntersecting;
+        heroVisible = entry.isIntersecting;
         syncMotion();
       }).observe(c);
+
+      new IntersectionObserver(([entry]) => {
+        specVisible = entry.isIntersecting;
+        syncMotion();
+      }).observe(spec);
+
+      updateLayout();
       syncMotion();
     </script>
   </body>
