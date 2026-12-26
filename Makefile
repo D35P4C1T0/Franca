@@ -570,6 +570,10 @@ ifeq ($(HAVE_FRONTEND),true)
 	sed $(SED_ARGS) 's?X-LIBDIR-X?$(LIBDIR)?' -e 's?X-DATADIR-X?$(DATADIR)?' "$(DESTDIR)$(BINDIR)/franca"
 	install -m 755 scripts/francamsg "$(DESTDIR)$(BINDIR)/francamsg"
 	install -m 644 data/desktop/franca.desktop "$(DESTDIR)$(DATADIR)/applications/"
+	@case "$(BINDIR)" in \
+		/usr/bin|/usr/local/bin|/app/bin) ;; \
+		*) sed $(SED_ARGS) 's?^Exec=franca ?Exec=$(BINDIR)/franca ?' "$(DESTDIR)$(DATADIR)/applications/franca.desktop" ;; \
+	esac
 	install -m 644 data/carla.xml "$(DESTDIR)$(DATADIR)/mime/packages/franca.xml"
 	install -m 644 resources/256x256/franca.png "$(DESTDIR)$(DATADIR)/icons/hicolor/256x256/apps/franca.png"
 
@@ -599,6 +603,11 @@ endif
 		"$(DESTDIR)$(FRANCA_DATADIR)/resources/translations/";)
 	ln -sfn "$$(realpath -m --relative-to="$(FRANCA_LIBDIR)" "$(FRANCA_DATADIR)/resources")" \
 		"$(DESTDIR)$(FRANCA_LIBDIR)/resources"
+ifeq ($(DESTDIR),)
+	@command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q "$(DATADIR)/applications" 2>/dev/null || true
+	@command -v update-mime-database >/dev/null 2>&1 && update-mime-database "$(DATADIR)/mime" 2>/dev/null || true
+	@[ "$$(id -u)" -ne 0 ] && command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
+endif
 else
 	@echo "Installing Franca's plugin editors requires Qt and PyQt build tools."
 	@false

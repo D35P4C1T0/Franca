@@ -110,13 +110,13 @@ endif
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-.PHONY: standalone
-standalone: $(TARGETS)
-
 all: $(TARGETS)
 ifneq ($(WASM),true)
 	$(MAKE) -C utils
 endif
+
+.PHONY: standalone
+standalone: $(TARGETS)
 
 static: $(OBJS_standalone)
 
