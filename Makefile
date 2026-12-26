@@ -88,10 +88,6 @@ ifeq ($(HAVE_QT5),true)
 3RD_LIBS += $(MODULEDIR)/theme.qt5.a
 endif
 
-ifeq ($(HAVE_QT6),true)
-3RD_LIBS += $(MODULEDIR)/theme.qt6.a
-endif
-
 ifeq ($(HAVE_YSFX),true)
 3RD_LIBS += $(MODULEDIR)/ysfx.a
 endif
@@ -176,27 +172,120 @@ endif
 $(MODULEDIR)/dgl.wine.a: .FORCE
 	@$(MAKE) -C source/modules/dgl wine
 
-$(MODULEDIR)/water.files.a: .FORCE
-	@$(MAKE) -C source/modules/water files
+$(MODULEDIR)/water.a: .FORCE
+	@$(MAKE) -C source/modules/water
+
+$(MODULEDIR)/water.files.a: $(MODULEDIR)/water.a
+	@:
 
 $(MODULEDIR)/%.a: .FORCE
 	@$(MAKE) -C source/modules/$*
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-backend: libs
-	@$(MAKE) -C source/backend
+BACKEND_STANDALONE_LIBS  = $(MODULEDIR)/carla_engine.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/carla_plugin.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/jackbridge.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/audio_decoder.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/lilv.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/native-plugins.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/rtmempool.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/sfzero.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/water.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/zita-resampler.a
+ifeq ($(HAVE_DGL),true)
+ifneq ($(USING_CUSTOM_DPF),true)
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/dgl.a
+endif
+endif
+ifeq ($(HAVE_HYLIA),true)
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/hylia.a
+endif
+ifeq ($(HAVE_YSFX),true)
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/ysfx.a
+endif
+ifeq ($(USING_RTAUDIO),true)
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/rtaudio.a
+BACKEND_STANDALONE_LIBS += $(MODULEDIR)/rtmidi.a
+endif
 
-bridges-plugin: libs
+BACKEND_UTILS_LIBS  = $(MODULEDIR)/jackbridge.a
+BACKEND_UTILS_LIBS += $(MODULEDIR)/lilv.a
+BACKEND_UTILS_LIBS += $(MODULEDIR)/water.files.a
+ifeq ($(HAVE_YSFX),true)
+BACKEND_UTILS_LIBS += $(MODULEDIR)/ysfx.a
+endif
+
+BRIDGES_PLUGIN_LIBS  = $(MODULEDIR)/jackbridge.a
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/lilv.a
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/rtmempool.a
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/water.a
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/audio_decoder.a
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/native-plugins.a
+ifneq ($(STATIC_PLUGIN_TARGET),true)
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/sfzero.a
+endif
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/zita-resampler.a
+ifeq ($(HAVE_DGL),true)
+ifneq ($(USING_CUSTOM_DPF),true)
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/dgl.a
+endif
+endif
+ifeq ($(HAVE_YSFX),true)
+BRIDGES_PLUGIN_LIBS += $(MODULEDIR)/ysfx.a
+endif
+
+BRIDGES_UI_LIBS  = $(MODULEDIR)/lilv.a
+BRIDGES_UI_LIBS += $(MODULEDIR)/water.files.a
+ifeq ($(HAVE_QT4),true)
+BRIDGES_UI_LIBS += $(MODULEDIR)/theme.qt4.a
+endif
+ifeq ($(HAVE_QT5),true)
+BRIDGES_UI_LIBS += $(MODULEDIR)/theme.qt5.a
+endif
+
+DISCOVERY_LIBS  = $(MODULEDIR)/lilv.a
+DISCOVERY_LIBS += $(MODULEDIR)/water.files.a
+ifeq ($(HAVE_YSFX),true)
+DISCOVERY_LIBS += $(MODULEDIR)/ysfx.a
+endif
+
+ifeq ($(FRONTEND_TYPE),5)
+THEME_DEPS = $(MODULEDIR)/theme.qt5.a
+else
+THEME_DEPS =
+endif
+
+.PHONY: backend backend-standalone backend-utils bridges-plugin bridges-plugin-objs bridges-ui discovery frontend frontend-objs interposer libjack theme
+
+backend-standalone: $(BACKEND_STANDALONE_LIBS)
+	@$(MAKE) -C source/backend standalone
+
+backend-utils: $(BACKEND_UTILS_LIBS)
+ifneq ($(WASM),true)
+	@$(MAKE) -C source/backend/utils
+endif
+
+backend: backend-standalone backend-utils
+
+bridges-plugin-objs:
+	@$(MAKE) -C source/bridges-plugin objs
+
+bridges-plugin: bridges-plugin-objs $(BRIDGES_PLUGIN_LIBS)
 	@$(MAKE) -C source/bridges-plugin
 
-bridges-ui: libs
+bridges-ui: $(BRIDGES_UI_LIBS)
 	@$(MAKE) -C source/bridges-ui
 
-discovery: libs
+discovery: $(DISCOVERY_LIBS)
 	@$(MAKE) -C source/discovery
 
-frontend: backend
+frontend-objs:
+ifeq ($(HAVE_FRONTEND),true)
+	@$(MAKE) -C source/frontend objs
+endif
+
+frontend: frontend-objs backend
 ifeq ($(HAVE_FRONTEND),true)
 	@$(MAKE) -C source/frontend
 endif
@@ -206,7 +295,7 @@ ifeq ($(LINUX),true)
 	@$(MAKE) -C source/interposer
 endif
 
-libjack: libs
+libjack:
 	@$(MAKE) -C source/libjack
 
 lv2-bundles-dep: $(MODULEDIR)/audio_decoder.a $(MODULEDIR)/water.a $(MODULEDIR)/zita-resampler.a
@@ -234,7 +323,7 @@ endif
 rest: libs
 	@$(MAKE) -C source/rest
 
-theme: libs
+theme: $(THEME_DEPS)
 	@$(MAKE) -C source/theme
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -382,6 +471,16 @@ ifneq ($(STATIC_PLUGIN_TARGET),true)
 endif
 	rm -f bin/franca-ui *~ source/*~
 
+clean-app:
+	$(MAKE) clean -C source/backend
+	$(MAKE) clean -C source/bridges-plugin
+	$(MAKE) clean -C source/bridges-ui
+	$(MAKE) clean -C source/discovery
+	$(MAKE) clean -C source/frontend
+	$(MAKE) clean -C source/interposer
+	$(MAKE) clean -C source/libjack
+	rm -f bin/franca-ui
+
 distclean: clean
 	rm -f bin/*.exe bin/*.dll bin/*.dylib bin/*.so
 	rm -rf build build-lv2 source/frontend-rs/target
@@ -402,10 +501,33 @@ tests:
 check-franca: backend discovery
 	PYTHONPATH=source/frontend python3 source/tests/franca-smoke.py
 
+ifeq ($(DEBUG),true)
+CARGO_PROFILE ?= dev
+else
+CARGO_PROFILE ?= release
+endif
+
+ifeq ($(CARGO_PROFILE),dev)
+CARGO_PROFILE_ARGS =
+CARGO_OUT_DIR = debug
+else ifeq ($(CARGO_PROFILE),release)
+CARGO_PROFILE_ARGS = --release
+CARGO_OUT_DIR = release
+else
+CARGO_PROFILE_ARGS = --profile $(CARGO_PROFILE)
+CARGO_OUT_DIR = $(CARGO_PROFILE)
+endif
+
+ifeq ($(HAVE_LLD)$(CLANG),truetrue)
+ifeq ($(origin RUSTFLAGS),undefined)
+CARGO_LINK_ENV = RUSTFLAGS="-C linker=$(CC) -C link-arg=-fuse-ld=lld"
+endif
+endif
+
 franca-ui:
-	cargo build --locked --release --manifest-path source/frontend-rs/Cargo.toml
+	CC="$(CC)" CXX="$(CXX)" $(CARGO_LINK_ENV) cargo build --locked $(CARGO_PROFILE_ARGS) --manifest-path source/frontend-rs/Cargo.toml
 	install -d bin
-	install -m 755 source/frontend-rs/target/release/franca-ui bin/franca-ui
+	install -m 755 source/frontend-rs/target/$(CARGO_OUT_DIR)/franca-ui bin/franca-ui
 
 rust-ui: franca-ui
 

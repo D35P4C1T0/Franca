@@ -110,6 +110,9 @@ endif
 
 # ---------------------------------------------------------------------------------------------------------------------
 
+.PHONY: standalone
+standalone: $(TARGETS)
+
 all: $(TARGETS)
 ifneq ($(WASM),true)
 	$(MAKE) -C utils

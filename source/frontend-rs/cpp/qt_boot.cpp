@@ -205,7 +205,10 @@ int run_qt_app() {
     g_engine = &engine;
     set_ui_busy(false);
 
-    const QUrl url(QStringLiteral("qrc:/qt/qml/org/franca/app/qml/Main.qml"));
+    const QString qmlDir = qEnvironmentVariable("FRANCA_QML_DIR");
+    const QUrl url = qmlDir.isEmpty()
+        ? QUrl(QStringLiteral("qrc:/qt/qml/org/franca/app/qml/Main.qml"))
+        : QUrl::fromLocalFile(QDir(qmlDir).filePath(QStringLiteral("Main.qml")));
 
     QObject::connect(
         &engine,

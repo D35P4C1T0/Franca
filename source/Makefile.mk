@@ -84,9 +84,15 @@ BASE_FLAGS += -DNDEBUG $(BASE_OPTS) -fvisibility=hidden
 CXXFLAGS   += -fvisibility-inlines-hidden
 endif
 
+ifeq ($(HAVE_LLD),true)
+LINK_OPTS  += -fuse-ld=lld
+endif
+
+ifneq ($(CLANG),true)
 ifneq ($(MACOS_OR_WASM_OR_WINDOWS),true)
 ifneq ($(BSD),true)
 BASE_FLAGS += -fno-gnu-unique
+endif
 endif
 endif
 

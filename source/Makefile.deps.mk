@@ -11,6 +11,41 @@ AR  ?= ar
 CC  ?= gcc
 CXX ?= g++
 
+# Auto-prefer Clang on native Linux when available for faster C++ compilation.
+# Set USE_GCC=true or pass CC=/CXX= explicitly to opt out.
+ifeq ($(filter posix32 arm32 win32 win64 win32r win64r mingw64 wine32 wine64,$(MAKECMDGOALS)),)
+ifneq ($(USE_GCC),true)
+ifneq ($(WINDOWS),true)
+ifneq ($(WASM),true)
+ifneq ($(MACOS),true)
+ifneq ($(CROSS_COMPILING),true)
+ifeq ($(filter-out default undefined,$(origin CC)),)
+ifeq ($(filter-out default undefined,$(origin CXX)),)
+ifeq ($(shell uname -s 2>/dev/null),Linux)
+ifneq ($(shell command -v clang >/dev/null 2>&1 && command -v clang++ >/dev/null 2>&1 && echo true),)
+CC    := clang
+CXX   := clang++
+CLANG := true
+endif
+endif
+endif
+endif
+endif
+endif
+endif
+endif
+endif
+endif
+
+ifneq (,$(findstring clang,$(CC)$(CXX)))
+CLANG := true
+endif
+
+# Cache dependency detection across recursive sub-makes to avoid re-running pkg-config.
+_CARLA_DEPS_KEY := $(CC)|$(CXX)|$(DEBUG)|$(STATIC_PLUGIN_TARGET)|$(JACKBRIDGE_DIRECT)|$(WINDOWS)|$(WASM)|$(NO_LLD)|$(USE_GCC)|$(EXTERNAL_PLUGINS)|$(PKG_CONFIG_FLAGS)
+
+ifneq ($(CARLA_DEPS_CACHE_KEY),$(_CARLA_DEPS_KEY))
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Auto-detect OS if not defined
 
@@ -166,76 +201,81 @@ endif
 # Check for optional libs (required by backend or bridges)
 
 ifeq ($(LINUX),true)
-HAVE_ALSA  = $(shell $(PKG_CONFIG) --exists alsa && echo true)
-HAVE_HYLIA = true
+HAVE_ALSA  := $(shell $(PKG_CONFIG) --exists alsa && echo true)
+HAVE_HYLIA := true
+ifneq ($(NO_LLD),true)
+ifeq (,$(findstring -fuse-ld=,$(LDFLAGS)))
+HAVE_LLD   := $(shell command -v ld.lld >/dev/null 2>&1 && echo true)
+endif
+endif
 else ifeq ($(MACOS),true)
-HAVE_HYLIA = true
+HAVE_HYLIA := true
 else ifeq ($(WINDOWS),true)
-HAVE_HYLIA = true
+HAVE_HYLIA := true
 endif
 
 ifeq ($(MACOS_OR_WASM_OR_WINDOWS),true)
-HAVE_DGL     = true
+HAVE_DGL     := true
 else
-HAVE_DBUS    = $(shell $(PKG_CONFIG) --exists dbus-1 && echo true)
-HAVE_DGL     = $(shell $(PKG_CONFIG) --exists gl x11 xcursor xext xrandr && echo true)
-HAVE_X11     = $(shell $(PKG_CONFIG) --exists x11 && echo true)
-HAVE_XCURSOR = $(shell $(PKG_CONFIG) --exists xcursor && echo true)
-HAVE_XEXT    = $(shell $(PKG_CONFIG) --exists xext && echo true)
-HAVE_XRANDR  = $(shell $(PKG_CONFIG) --exists xrandr && echo true)
+HAVE_DBUS    := $(shell $(PKG_CONFIG) --exists dbus-1 && echo true)
+HAVE_DGL     := $(shell $(PKG_CONFIG) --exists gl x11 xcursor xext xrandr && echo true)
+HAVE_X11     := $(shell $(PKG_CONFIG) --exists x11 && echo true)
+HAVE_XCURSOR := $(shell $(PKG_CONFIG) --exists xcursor && echo true)
+HAVE_XEXT    := $(shell $(PKG_CONFIG) --exists xext && echo true)
+HAVE_XRANDR  := $(shell $(PKG_CONFIG) --exists xrandr && echo true)
 endif
 
 # FIXME update to DGL with wasm compat
 ifeq ($(WASM),true)
-HAVE_DGL = false
+HAVE_DGL := false
 endif
 
 # NOTE opt-out rather than opt-in
-HAVE_YSFX = true
+HAVE_YSFX := true
 
 ifeq ($(UNIX),true)
 ifneq ($(MACOS),true)
-HAVE_PULSEAUDIO = $(shell $(PKG_CONFIG) --exists libpulse-simple && echo true)
+HAVE_PULSEAUDIO := $(shell $(PKG_CONFIG) --exists libpulse-simple && echo true)
 endif
 endif
 
 # ffmpeg values taken from https://ffmpeg.org/download.html (v2.8.15 maximum)
-HAVE_FFMPEG     = $(shell $(PKG_CONFIG) --max-version=56.60.100 libavcodec && \
-                          $(PKG_CONFIG) --max-version=56.40.101 libavformat && \
-                          $(PKG_CONFIG) --max-version=54.31.100 libavutil && echo true)
-HAVE_FLUIDSYNTH = $(shell $(PKG_CONFIG) --atleast-version=1.1.7 fluidsynth && echo true)
-HAVE_LIBLO      = $(shell $(PKG_CONFIG) --exists liblo && echo true)
-HAVE_QT4        = $(shell $(PKG_CONFIG) --exists QtCore QtGui && echo true)
-HAVE_QT5        = $(shell $(PKG_CONFIG) --exists Qt5Core Qt5Gui Qt5Widgets && \
-                          $(PKG_CONFIG) --variable=qt_config Qt5Core | grep -q -v "static" && echo true)
-HAVE_QT5PKG     = $(shell $(PKG_CONFIG) --silence-errors --variable=prefix Qt5OpenGLExtensions 1>/dev/null && echo true)
-HAVE_QT5BREW    = $(shell test -e /usr/local/opt/qt5/bin/uic && echo true)
-HAVE_QT6        = $(shell $(PKG_CONFIG) --exists Qt6Core Qt6Gui Qt6Widgets && echo true)
-HAVE_QT6BREW    = $(shell test -e /opt/homebrew/opt/qt6/share/qt/libexec/uic && echo true)
-HAVE_SNDFILE    = $(shell $(PKG_CONFIG) --exists sndfile && echo true)
+HAVE_FFMPEG     := $(shell $(PKG_CONFIG) --max-version=56.60.100 libavcodec && \
+                           $(PKG_CONFIG) --max-version=56.40.101 libavformat && \
+                           $(PKG_CONFIG) --max-version=54.31.100 libavutil && echo true)
+HAVE_FLUIDSYNTH := $(shell $(PKG_CONFIG) --atleast-version=1.1.7 fluidsynth && echo true)
+HAVE_LIBLO      := $(shell $(PKG_CONFIG) --exists liblo && echo true)
+HAVE_QT4        := $(shell $(PKG_CONFIG) --exists QtCore QtGui && echo true)
+HAVE_QT5        := $(shell $(PKG_CONFIG) --exists Qt5Core Qt5Gui Qt5Widgets && \
+                           $(PKG_CONFIG) --variable=qt_config Qt5Core | grep -q -v "static" && echo true)
+HAVE_QT5PKG     := $(shell $(PKG_CONFIG) --silence-errors --variable=prefix Qt5OpenGLExtensions 1>/dev/null && echo true)
+HAVE_QT5BREW    := $(shell test -e /usr/local/opt/qt5/bin/uic && echo true)
+HAVE_QT6        := $(shell $(PKG_CONFIG) --exists Qt6Core Qt6Gui Qt6Widgets && echo true)
+HAVE_QT6BREW    := $(shell test -e /opt/homebrew/opt/qt6/share/qt/libexec/uic && echo true)
+HAVE_SNDFILE    := $(shell $(PKG_CONFIG) --exists sndfile && echo true)
 
 ifeq ($(HAVE_FLUIDSYNTH),true)
-HAVE_FLUIDSYNTH_INSTPATCH = $(shell $(PKG_CONFIG) --atleast-version=2.1.0 fluidsynth && \
-                                    $(PKG_CONFIG) --atleast-version=1.1.4 libinstpatch-1.0 && echo true)
+HAVE_FLUIDSYNTH_INSTPATCH := $(shell $(PKG_CONFIG) --atleast-version=2.1.0 fluidsynth && \
+                                     $(PKG_CONFIG) --atleast-version=1.1.4 libinstpatch-1.0 && echo true)
 endif
 
 ifeq ($(JACKBRIDGE_DIRECT),true)
-HAVE_JACK    = $(shell $(PKG_CONFIG) --exists jack && echo true)
-HAVE_JACKLIB = $(HAVE_JACK)
+HAVE_JACK    := $(shell $(PKG_CONFIG) --exists jack && echo true)
+HAVE_JACKLIB := $(HAVE_JACK)
 else ifeq ($(WASM),true)
-HAVE_JACK    = false
-HAVE_JACKLIB = false
+HAVE_JACK    := false
+HAVE_JACKLIB := false
 else
-HAVE_JACK    = true
-HAVE_JACKLIB = false
+HAVE_JACK    := true
+HAVE_JACKLIB := false
 endif
 
 ifeq ($(WASM),true)
-HAVE_SDL1 = false
-HAVE_SDL2 = true
+HAVE_SDL1 := false
+HAVE_SDL2 := true
 else
-HAVE_SDL1 = $(shell $(PKG_CONFIG) --exists sdl && echo true)
-HAVE_SDL2 = $(shell $(PKG_CONFIG) --exists sdl2 && echo true)
+HAVE_SDL1 := $(shell $(PKG_CONFIG) --exists sdl && echo true)
+HAVE_SDL2 := $(shell $(PKG_CONFIG) --exists sdl2 && echo true)
 endif
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -245,12 +285,12 @@ ifneq ($(WASM),true)
 ifneq ($(WINDOWS),true)
 
 ifeq ($(shell $(PKG_CONFIG) --exists libmagic && echo true),true)
-HAVE_LIBMAGIC = true
-HAVE_LIBMAGICPKG = true
+HAVE_LIBMAGIC := true
+HAVE_LIBMAGICPKG := true
 else
 # old libmagic versions don't have a pkg-config file, so we need to call the compiler to test it
-CFLAGS_WITHOUT_ARCH = $(subst -arch arm64,,$(CFLAGS))
-HAVE_LIBMAGIC = $(shell echo '\#include <magic.h>' | $(CC) $(CFLAGS_WITHOUT_ARCH) -x c -w -c - -o /dev/null 2>/dev/null && echo true)
+CFLAGS_WITHOUT_ARCH := $(subst -arch arm64,,$(CFLAGS))
+HAVE_LIBMAGIC := $(shell echo '\#include <magic.h>' | $(CC) $(CFLAGS_WITHOUT_ARCH) -x c -w -c - -o /dev/null 2>/dev/null && echo true)
 endif
 
 endif
@@ -262,43 +302,43 @@ endif
 ifeq ($(HAVE_QT4),true)
 MOC_QT4 ?= $(shell $(PKG_CONFIG) --variable=moc_location QtCore)
 RCC_QT4 ?= $(shell $(PKG_CONFIG) --variable=rcc_location QtCore)
-QT4_CXX_FLAGS  = $(BUILD_CXX_FLAGS) $(shell pkg-config --cflags QtCore QtGui)
-QT4_LINK_FLAGS = $(NON_STATIC_LINK_FLAGS) $(shell pkg-config --libs QtCore QtGui)
-QT4_STYLES_DIR = $(shell pkg-config --variable=libdir QtCore)/qt4/plugins/styles
+QT4_PKG_CFLAGS := $(shell pkg-config --cflags QtCore QtGui)
+QT4_PKG_LIBS   := $(shell pkg-config --libs QtCore QtGui)
+QT4_STYLES_DIR := $(shell pkg-config --variable=libdir QtCore)/qt4/plugins/styles
 endif
 
 ifeq ($(HAVE_QT5),true)
-QT5_HOSTBINS   = $(shell $(PKG_CONFIG) --variable=host_bins Qt5Core)
-QT5_PREFIX     = $(shell $(PKG_CONFIG) --variable=prefix Qt5Core)
-QT5_CXX_FLAGS  = $(shell $(PKG_CONFIG) --cflags Qt5Core Qt5Gui Qt5Widgets)
-QT5_LINK_FLAGS = -Wl,-rpath,$(QT5_PREFIX)/lib $(shell $(PKG_CONFIG) --libs Qt5Core Qt5Gui Qt5Widgets)
-QT5_STYLES_DIR = $(shell pkg-config --variable=libdir Qt5Core)/qt5/plugins/styles
+QT5_HOSTBINS   := $(shell $(PKG_CONFIG) --variable=host_bins Qt5Core)
+QT5_PREFIX     := $(shell $(PKG_CONFIG) --variable=prefix Qt5Core)
+QT5_CXX_FLAGS  := $(shell $(PKG_CONFIG) --cflags Qt5Core Qt5Gui Qt5Widgets)
+QT5_LINK_FLAGS := -Wl,-rpath,$(QT5_PREFIX)/lib $(shell $(PKG_CONFIG) --libs Qt5Core Qt5Gui Qt5Widgets)
+QT5_STYLES_DIR := $(shell pkg-config --variable=libdir Qt5Core)/qt5/plugins/styles
 else ifeq ($(HAVE_QT5PKG),true)
-QT5_HOSTBINS   = $(shell $(PKG_CONFIG) --variable=prefix Qt5OpenGLExtensions)/bin
-QT5_PREFIX     = $(shell $(PKG_CONFIG) --variable=prefix Qt5OpenGLExtensions)
-QT5_CXX_FLAGS  = -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB -I $(QT5_PREFIX)/include/qt5
-QT5_LINK_FLAGS = -Wl,-rpath,$(QT5_PREFIX)/lib -F $(QT5_PREFIX)/lib -framework QtCore -framework QtGui -framework QtWidgets
-QT5_STYLES_DIR = $(QT5_PREFIX)/lib/qt5/plugins/styles
+QT5_HOSTBINS   := $(shell $(PKG_CONFIG) --variable=prefix Qt5OpenGLExtensions)/bin
+QT5_PREFIX     := $(shell $(PKG_CONFIG) --variable=prefix Qt5OpenGLExtensions)
+QT5_CXX_FLAGS  := -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB -I $(QT5_PREFIX)/include/qt5
+QT5_LINK_FLAGS := -Wl,-rpath,$(QT5_PREFIX)/lib -F $(QT5_PREFIX)/lib -framework QtCore -framework QtGui -framework QtWidgets
+QT5_STYLES_DIR := $(QT5_PREFIX)/lib/qt5/plugins/styles
 else ifeq ($(HAVE_QT5BREW),true)
-QT5_HOSTBINS   = /usr/local/opt/qt5/bin
-QT5_PREFIX     = /usr/local/opt/qt5
-QT5_CXX_FLAGS  = -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB -I $(QT5_PREFIX)/include
-QT5_LINK_FLAGS = -Wl,-rpath,$(QT5_PREFIX)/lib -F $(QT5_PREFIX)/lib -framework QtCore -framework QtGui -framework QtWidgets
-QT5_STYLES_DIR = $(QT5_PREFIX)/plugins/styles
+QT5_HOSTBINS   := /usr/local/opt/qt5/bin
+QT5_PREFIX     := /usr/local/opt/qt5
+QT5_CXX_FLAGS  := -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB -I $(QT5_PREFIX)/include
+QT5_LINK_FLAGS := -Wl,-rpath,$(QT5_PREFIX)/lib -F $(QT5_PREFIX)/lib -framework QtCore -framework QtGui -framework QtWidgets
+QT5_STYLES_DIR := $(QT5_PREFIX)/plugins/styles
 endif
 
 ifeq ($(HAVE_QT6),true)
-QT6_HOSTBINS   = $(shell $(PKG_CONFIG) --variable=libexecdir Qt6Core)
-QT6_PREFIX     = $(shell $(PKG_CONFIG) --variable=prefix Qt6Core)
-QT6_CXX_FLAGS  = $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6Widgets) -std=gnu++17
-QT6_LINK_FLAGS = -Wl,-rpath,$(QT6_PREFIX)/lib $(shell $(PKG_CONFIG) --libs Qt6Core Qt6Gui Qt6Widgets)
-QT6_STYLES_DIR = $(shell pkg-config --variable=libdir Qt6Core)/qt6/plugins/styles
+QT6_HOSTBINS   := $(shell $(PKG_CONFIG) --variable=libexecdir Qt6Core)
+QT6_PREFIX     := $(shell $(PKG_CONFIG) --variable=prefix Qt6Core)
+QT6_CXX_FLAGS  := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6Widgets) -std=gnu++17
+QT6_LINK_FLAGS := -Wl,-rpath,$(QT6_PREFIX)/lib $(shell $(PKG_CONFIG) --libs Qt6Core Qt6Gui Qt6Widgets)
+QT6_STYLES_DIR := $(shell pkg-config --variable=libdir Qt6Core)/qt6/plugins/styles
 else ifeq ($(HAVE_QT6BREW),true)
-QT6_HOSTBINS   = /opt/homebrew/opt/qt6/share/qt/libexec
-QT6_PREFIX     = /opt/homebrew/opt/qt6
-QT6_CXX_FLAGS  = -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB -I $(QT6_PREFIX)/include -std=gnu++17
-QT6_LINK_FLAGS = -Wl,-rpath,$(QT6_PREFIX)/lib -F $(QT6_PREFIX)/lib -framework QtCore -framework QtGui -framework QtWidgets
-QT6_STYLES_DIR = $(QT6_PREFIX)/share/qt/plugins/styles
+QT6_HOSTBINS   := /opt/homebrew/opt/qt6/share/qt/libexec
+QT6_PREFIX     := /opt/homebrew/opt/qt6
+QT6_CXX_FLAGS  := -DQT_CORE_LIB -DQT_GUI_LIB -DQT_WIDGETS_LIB -I $(QT6_PREFIX)/include -std=gnu++17
+QT6_LINK_FLAGS := -Wl,-rpath,$(QT6_PREFIX)/lib -F $(QT6_PREFIX)/lib -framework QtCore -framework QtGui -framework QtWidgets
+QT6_STYLES_DIR := $(QT6_PREFIX)/share/qt/plugins/styles
 endif
 
 MOC_QT5 ?= $(QT5_HOSTBINS)/moc
@@ -339,10 +379,10 @@ endif
 # ---------------------------------------------------------------------------------------------------------------------
 # Set PyQt tools
 
-PYRCC5 ?= $(shell which pyrcc5 2>/dev/null)
-PYUIC5 ?= $(shell which pyuic5 2>/dev/null)
+PYRCC5 := $(if $(PYRCC5),$(PYRCC5),$(shell which pyrcc5 2>/dev/null))
+PYUIC5 := $(if $(PYUIC5),$(PYUIC5),$(shell which pyuic5 2>/dev/null))
 
-PYUIC6 ?= $(shell which pyuic6 2>/dev/null)
+PYUIC6 := $(if $(PYUIC6),$(PYUIC6),$(shell which pyuic6 2>/dev/null))
 
 ifneq (,$(findstring true,$(HAVE_QT6)$(HAVE_QT6BREW)))
 ifneq ($(PYUIC6),)
@@ -429,67 +469,67 @@ LIBDL_LIBS = -ldl
 endif
 
 ifeq ($(HAVE_LIBLO),true)
-LIBLO_FLAGS = $(shell $(PKG_CONFIG) --cflags liblo)
-LIBLO_LIBS  = $(shell $(PKG_CONFIG) --libs liblo)
+LIBLO_FLAGS := $(shell $(PKG_CONFIG) --cflags liblo)
+LIBLO_LIBS  := $(shell $(PKG_CONFIG) --libs liblo)
 endif
 
 ifeq ($(HAVE_FFMPEG),true)
-FFMPEG_FLAGS = $(shell $(PKG_CONFIG) --cflags libavcodec libavformat libavutil)
-FFMPEG_LIBS  = $(shell $(PKG_CONFIG) --libs libavcodec libavformat libavutil)
+FFMPEG_FLAGS := $(shell $(PKG_CONFIG) --cflags libavcodec libavformat libavutil)
+FFMPEG_LIBS  := $(shell $(PKG_CONFIG) --libs libavcodec libavformat libavutil)
 endif
 
 ifeq ($(HAVE_FLUIDSYNTH),true)
-FLUIDSYNTH_FLAGS = $(shell $(PKG_CONFIG) --cflags fluidsynth)
-FLUIDSYNTH_LIBS  = $(shell $(PKG_CONFIG) --libs fluidsynth)
+FLUIDSYNTH_FLAGS := $(shell $(PKG_CONFIG) --cflags fluidsynth)
+FLUIDSYNTH_LIBS  := $(shell $(PKG_CONFIG) --libs fluidsynth)
 endif
 
 ifeq ($(HAVE_JACKLIB),true)
-JACK_FLAGS  = $(shell $(PKG_CONFIG) --cflags jack)
-JACK_LIBS   = $(shell $(PKG_CONFIG) --libs jack)
-JACK_LIBDIR = $(shell $(PKG_CONFIG) --variable=libdir jack)/jack
+JACK_FLAGS  := $(shell $(PKG_CONFIG) --cflags jack)
+JACK_LIBS   := $(shell $(PKG_CONFIG) --libs jack)
+JACK_LIBDIR := $(shell $(PKG_CONFIG) --variable=libdir jack)/jack
 endif
 
 ifeq ($(HAVE_QT5),true)
-QT5_FLAGS = $(shell $(PKG_CONFIG) --cflags Qt5Core Qt5Gui Qt5Widgets)
-QT5_LIBS  = $(shell $(PKG_CONFIG) --libs Qt5Core Qt5Gui Qt5Widgets)
+QT5_FLAGS := $(shell $(PKG_CONFIG) --cflags Qt5Core Qt5Gui Qt5Widgets)
+QT5_LIBS  := $(shell $(PKG_CONFIG) --libs Qt5Core Qt5Gui Qt5Widgets)
 endif
 
 ifeq ($(HAVE_QT6),true)
-QT6_FLAGS = $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6Widgets)
-QT6_LIBS  = $(shell $(PKG_CONFIG) --libs Qt6Core Qt6Gui Qt6Widgets)
+QT6_FLAGS := $(shell $(PKG_CONFIG) --cflags Qt6Core Qt6Gui Qt6Widgets)
+QT6_LIBS  := $(shell $(PKG_CONFIG) --libs Qt6Core Qt6Gui Qt6Widgets)
 endif
 
 ifeq ($(WASM),true)
-HAVE_SDL  = true
-SDL_FLAGS = -sUSE_SDL=2
-SDL_LIBS  = -sUSE_SDL=2
+HAVE_SDL  := true
+SDL_FLAGS := -sUSE_SDL=2
+SDL_LIBS  := -sUSE_SDL=2
 else ifeq ($(HAVE_SDL2),true)
-HAVE_SDL  = true
-SDL_FLAGS = $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --cflags sdl2)
-SDL_LIBS  = $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --libs sdl2)
+HAVE_SDL  := true
+SDL_FLAGS := $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --cflags sdl2)
+SDL_LIBS  := $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --libs sdl2)
 else ifeq ($(HAVE_SDL1),true)
-HAVE_SDL  = true
-SDL_FLAGS = $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --cflags sdl)
-SDL_LIBS  = $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --libs sdl)
+HAVE_SDL  := true
+SDL_FLAGS := $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --cflags sdl)
+SDL_LIBS  := $(shell $(PKG_CONFIG) $(PKG_CONFIG_FLAGS) --libs sdl)
 endif
 
 ifeq ($(HAVE_SNDFILE),true)
-SNDFILE_FLAGS = $(shell $(PKG_CONFIG) --cflags sndfile)
-SNDFILE_LIBS  = $(shell $(PKG_CONFIG) --libs sndfile)
+SNDFILE_FLAGS := $(shell $(PKG_CONFIG) --cflags sndfile)
+SNDFILE_LIBS  := $(shell $(PKG_CONFIG) --libs sndfile)
 endif
 
 ifeq ($(LINUX)$(HAVE_QT6)$(HAVE_YSFX),truetruetrue)
 HAVE_YSFXGUI := $(shell $(PKG_CONFIG) --exists freetype2 fontconfig gl x11 && echo true)
 endif
 ifeq ($(HAVE_YSFXGUI),true)
-YSFX_FLAGS = -DHAVE_YSFXGUI $(shell $(PKG_CONFIG) --cflags freetype2 fontconfig)
-YSFX_GRAPHICS_LIBS = $(shell $(PKG_CONFIG) --libs freetype2 fontconfig gl x11)
-YSFX_LIBS = $(YSFX_GRAPHICS_LIBS) $(QT6_LIBS)
+YSFX_FLAGS := -DHAVE_YSFXGUI $(shell $(PKG_CONFIG) --cflags freetype2 fontconfig)
+YSFX_GRAPHICS_LIBS := $(shell $(PKG_CONFIG) --libs freetype2 fontconfig gl x11)
+YSFX_LIBS := $(YSFX_GRAPHICS_LIBS) $(QT6_LIBS)
 endif
 
 ifeq ($(HAVE_X11),true)
-X11_FLAGS = $(shell $(PKG_CONFIG) --cflags x11)
-X11_LIBS  = $(shell $(PKG_CONFIG) --libs x11)
+X11_FLAGS := $(shell $(PKG_CONFIG) --cflags x11)
+X11_LIBS  := $(shell $(PKG_CONFIG) --libs x11)
 endif
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -497,24 +537,24 @@ endif
 
 ifeq ($(HAVE_DGL),true)
 
-DGL_FLAGS  = -DHAVE_OPENGL -DDGL_OPENGL -DHAVE_DGL
+DGL_FLAGS  := -DHAVE_OPENGL -DDGL_OPENGL -DHAVE_DGL
 
 ifeq ($(HAIKU),true)
 DGL_FLAGS += $(shell $(PKG_CONFIG) --cflags gl)
-DGL_LIBS   = $(shell $(PKG_CONFIG) --libs gl) -lbe
+DGL_LIBS   := $(shell $(PKG_CONFIG) --libs gl) -lbe
 else ifeq ($(MACOS),true)
 DGL_FLAGS += -DGL_SILENCE_DEPRECATION=1 -Wno-deprecated-declarations
-DGL_LIBS   = -framework OpenGL -framework Cocoa -framework CoreVideo
+DGL_LIBS   := -framework OpenGL -framework Cocoa -framework CoreVideo
 else ifeq ($(WASM),true)
 ifneq ($(USE_GLES2)$(USE_GLES3),true)
-DGL_LIBS   = -sLEGACY_GL_EMULATION -sGL_UNSAFE_OPTS=0
+DGL_LIBS   := -sLEGACY_GL_EMULATION -sGL_UNSAFE_OPTS=0
 endif
 else ifeq ($(WINDOWS),true)
-DGL_LIBS   = -lcomdlg32 -ldwmapi -lopengl32 -lgdi32
+DGL_LIBS   := -lcomdlg32 -ldwmapi -lopengl32 -lgdi32
 else
 DGL_FLAGS += -DHAVE_X11 -DHAVE_XCURSOR -DHAVE_XEXT -DHAVE_XSYNC -DHAVE_XRANDR
 DGL_FLAGS += $(shell $(PKG_CONFIG) --cflags gl x11 xcursor xext xrandr)
-DGL_LIBS   = $(shell $(PKG_CONFIG) --libs gl x11 xcursor xext xrandr)
+DGL_LIBS   := $(shell $(PKG_CONFIG) --libs gl x11 xcursor xext xrandr)
 ifeq ($(HAVE_DBUS)$(STATIC_PLUGIN_TARGET)$(USING_CUSTOM_DPF),truetruetrue)
 DGL_FLAGS += -DHAVE_DBUS
 DGL_FLAGS += $(shell $(PKG_CONFIG) --cflags dbus-1)
@@ -529,10 +569,10 @@ endif
 
 ifeq ($(HAVE_LIBMAGICPKG),true)
 
-MAGIC_FLAGS  = $(shell $(PKG_CONFIG) --cflags libmagic)
+MAGIC_FLAGS  := $(shell $(PKG_CONFIG) --cflags libmagic)
 # this is missing in upstream pkg-config
 MAGIC_FLAGS += -I$(shell $(PKG_CONFIG) --variable=includedir libmagic)
-MAGIC_LIBS   = $(shell $(PKG_CONFIG) --libs libmagic)
+MAGIC_LIBS   := $(shell $(PKG_CONFIG) --libs libmagic)
 
 else ifeq ($(HAVE_LIBMAGIC),true)
 
@@ -548,8 +588,8 @@ endif
 
 ifeq ($(USING_RTAUDIO),true)
 
-RTAUDIO_FLAGS    = -DHAVE_GETTIMEOFDAY
-RTMIDI_FLAGS     =
+RTAUDIO_FLAGS    := -DHAVE_GETTIMEOFDAY
+RTMIDI_FLAGS     :=
 
 ifeq ($(DEBUG),true)
 RTAUDIO_FLAGS   += -D__RTAUDIO_DEBUG__
@@ -687,6 +727,40 @@ endif
 endif
 endif
 endif
+endif
+
+CARLA_DEPS_CACHE_KEY := $(_CARLA_DEPS_KEY)
+
+export CC CXX CLANG CARLA_DEPS_CACHE_KEY \
+	TARGET_MACHINE TARGET_PROCESSOR \
+	BSD HAIKU HURD LINUX MACOS WASM WINDOWS CROSS_COMPILING \
+	LINUX_OR_MACOS HAIKU_OR_MACOS_OR_WASM_OR_WINDOWS HAIKU_OR_MACOS_OR_WINDOWS \
+	MACOS_OR_WASM_OR_WINDOWS MACOS_OR_WINDOWS UNIX \
+	CPU_I386 CPU_X86_64 CPU_I386_OR_X86_64 CPU_ARM CPU_ARM64 CPU_AARCH64 CPU_ARM_OR_AARCH64 CPU_RISCV64 \
+	PKG_CONFIG \
+	HAVE_ALSA HAVE_HYLIA HAVE_LLD HAVE_DBUS HAVE_DGL HAVE_X11 HAVE_XCURSOR HAVE_XEXT HAVE_XRANDR \
+	HAVE_YSFX HAVE_YSFXGUI HAVE_PULSEAUDIO HAVE_FFMPEG HAVE_FLUIDSYNTH HAVE_FLUIDSYNTH_INSTPATCH \
+	HAVE_LIBLO HAVE_QT HAVE_QT4 HAVE_QT5 HAVE_QT5PKG HAVE_QT5BREW HAVE_QT6 HAVE_QT6BREW \
+	HAVE_SNDFILE HAVE_JACK HAVE_JACKLIB HAVE_SDL HAVE_SDL1 HAVE_SDL2 \
+	HAVE_LIBMAGIC HAVE_LIBMAGICPKG HAVE_FRONTEND HAVE_PYQT HAVE_THEME \
+	FRONTEND_TYPE USING_RTAUDIO \
+	MOC_QT4 RCC_QT4 QT4_PKG_CFLAGS QT4_PKG_LIBS QT4_STYLES_DIR \
+	MOC_QT5 RCC_QT5 UIC_QT5 QT5_HOSTBINS QT5_PREFIX QT5_CXX_FLAGS QT5_LINK_FLAGS QT5_STYLES_DIR QT5_FLAGS QT5_LIBS \
+	MOC_QT6 RCC_QT6 UIC_QT6 QT6_HOSTBINS QT6_PREFIX QT6_CXX_FLAGS QT6_LINK_FLAGS QT6_STYLES_DIR QT6_FLAGS QT6_LIBS \
+	PYRCC5 PYUIC5 PYUIC6 MOC RCC UIC PYRCC PYUIC QT_CXX_FLAGS QT_LINK_FLAGS \
+	LIBDL_LIBS LIBLO_FLAGS LIBLO_LIBS FFMPEG_FLAGS FFMPEG_LIBS FLUIDSYNTH_FLAGS FLUIDSYNTH_LIBS \
+	JACK_FLAGS JACK_LIBS JACK_LIBDIR SDL_FLAGS SDL_LIBS SNDFILE_FLAGS SNDFILE_LIBS \
+	YSFX_FLAGS YSFX_GRAPHICS_LIBS YSFX_LIBS X11_FLAGS X11_LIBS \
+	DGL_FLAGS DGL_LIBS MAGIC_FLAGS MAGIC_LIBS \
+	RTAUDIO_FLAGS RTAUDIO_LIBS RTMIDI_FLAGS RTMIDI_LIBS \
+	HYLIA_FLAGS HYLIA_LIBS JACKBRIDGE_LIBS LILV_LIBS RTMEMPOOL_LIBS WATER_LIBS \
+	AUDIO_DECODER_LIBS NATIVE_PLUGINS_LIBS STATIC_CARLA_PLUGIN_LIBS
+
+endif # CARLA_DEPS_CACHE_KEY
+
+ifeq ($(HAVE_QT4),true)
+QT4_CXX_FLAGS  = $(BUILD_CXX_FLAGS) $(QT4_PKG_CFLAGS)
+QT4_LINK_FLAGS = $(NON_STATIC_LINK_FLAGS) $(QT4_PKG_LIBS)
 endif
 
 # ---------------------------------------------------------------------------------------------------------------------

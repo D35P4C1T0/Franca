@@ -20,8 +20,15 @@ endif
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-OBJS         = $(OBJDIR)/$(MODULENAME).cpp.o
-OBJS_files   = $(OBJDIR)/$(MODULENAME).cpp.files.o
+OBJS_files   = \
+	$(OBJDIR)/water_files_core.cpp.o \
+	$(OBJDIR)/water_files_streams.cpp.o
+
+OBJS         = \
+	$(OBJS_files) \
+	$(OBJDIR)/water_audio.cpp.o \
+	$(OBJDIR)/water_xml.cpp.o
+
 OBJS_arm32   = $(OBJDIR)/$(MODULENAME).cpp.arm32.o
 OBJS_posix32 = $(OBJDIR)/$(MODULENAME).cpp.posix32.o
 OBJS_posix64 = $(OBJDIR)/$(MODULENAME).cpp.posix64.o
@@ -92,12 +99,7 @@ $(MODULEDIR)/$(MODULENAME).win64.a: $(OBJS_win64)
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-$(OBJDIR)/$(MODULENAME).cpp.o: $(MODULENAME).cpp
-	-@mkdir -p $(OBJDIR)
-	@echo "Compiling $<"
-	$(SILENT)$(CXX) $< $(BUILD_CXX_FLAGS) -c -o $@
-
-$(OBJDIR)/$(MODULENAME).cpp.files.o: $(MODULENAME).files.cpp
+$(OBJDIR)/%.cpp.o: %.cpp
 	-@mkdir -p $(OBJDIR)
 	@echo "Compiling $<"
 	$(SILENT)$(CXX) $< $(BUILD_CXX_FLAGS) -c -o $@
@@ -118,8 +120,7 @@ $(OBJDIR)/$(MODULENAME).cpp.arm32.o: $(MODULENAME).cpp
 	$(SILENT)$(CXX) $< $(BUILD_CXX_FLAGS) $(ARM32_FLAGS) -c -o $@
 
 ifeq ($(MACOS),true)
-$(OBJDIR)/$(MODULENAME).cpp.o: BUILD_CXX_FLAGS += -ObjC++
-$(OBJDIR)/$(MODULENAME).cpp.files.o: BUILD_CXX_FLAGS += -ObjC++
+$(OBJS): BUILD_CXX_FLAGS += -ObjC++
 $(OBJDIR)/$(MODULENAME).cpp.%32.o: BUILD_CXX_FLAGS += -ObjC++
 $(OBJDIR)/$(MODULENAME).cpp.%64.o: BUILD_CXX_FLAGS += -ObjC++
 endif
