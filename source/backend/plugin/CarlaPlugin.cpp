@@ -2191,6 +2191,9 @@ void CarlaPlugin::idle()
 #endif
     }
 
+    if (! pData->postRtEvents.hasAnyData())
+        return;
+
     ProtectedData::PostRtEvents::Access rtEvents(pData->postRtEvents);
 
     if (rtEvents.isEmpty())
@@ -2417,10 +2420,14 @@ void CarlaPlugin::unlock() noexcept
 
 void CarlaPlugin::initBuffers() const noexcept
 {
-    pData->audioIn.initBuffers();
-    pData->audioOut.initBuffers();
-    pData->cvIn.initBuffers();
-    pData->cvOut.initBuffers();
+    const EngineProcessMode mode = pData->engine->getProccessMode();
+    if (mode == ENGINE_PROCESS_MODE_SINGLE_CLIENT || mode == ENGINE_PROCESS_MODE_MULTIPLE_CLIENTS)
+    {
+        pData->audioIn.initBuffers();
+        pData->audioOut.initBuffers();
+        pData->cvIn.initBuffers();
+        pData->cvOut.initBuffers();
+    }
     pData->event.initBuffers();
 }
 

@@ -646,6 +646,9 @@ public:
                          const bool sampleAccurate,
                          CarlaEngineEventPort* const eventPort) override
     {
+        if (pData->cvCount.load(std::memory_order_relaxed) == 0)
+            return;
+
         if (! fUseClient)
             return CarlaEngineCVSourcePorts::initPortBuffers(buffers, frames, sampleAccurate, eventPort);
 
@@ -3030,8 +3033,8 @@ protected:
             /**/  float* outBuf[2] = { audioOut1, audioOut2 };
 
             // initialize events
-            carla_zeroStructs(pData->events.in,  kMaxEngineEventInternalCount);
-            carla_zeroStructs(pData->events.out, kMaxEngineEventInternalCount);
+            carla_clearEngineEvents(pData->events.in);
+            carla_clearEngineEvents(pData->events.out);
 
             if (eventIn != nullptr)
             {

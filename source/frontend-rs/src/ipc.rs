@@ -160,7 +160,10 @@ pub struct IpcServer {
     registry_path: PathBuf,
     started_unix: u64,
     stop_flag: Arc<AtomicBool>,
+    has_pending: Arc<AtomicBool>,
     inbox: Arc<Mutex<Vec<PendingIpcCommand>>>,
+    #[cfg(unix)]
+    wake_write_fd: Option<libc::c_int>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -239,16 +242,52 @@ impl IpcServer {
         }
 
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let has_pending = Arc::new(AtomicBool::new(false));
         let inbox: Arc<Mutex<Vec<PendingIpcCommand>>> = Arc::new(Mutex::new(Vec::new()));
 
+        // Create a non-blocking wakeup pipe so poll() can sleep infinitely with 0 idle CPU.
+        let mut pipe_fds = [-1 as libc::c_int; 2];
+        let (wake_read_fd, wake_write_fd) = if unsafe { libc::pipe(pipe_fds.as_mut_ptr()) } == 0 {
+            for &pfd in &pipe_fds {
+                unsafe {
+                    let flags = libc::fcntl(pfd, libc::F_GETFL);
+                    if flags >= 0 {
+                        let _ = libc::fcntl(pfd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                    }
+                    let fdflags = libc::fcntl(pfd, libc::F_GETFD);
+                    if fdflags >= 0 {
+                        let _ = libc::fcntl(pfd, libc::F_SETFD, fdflags | libc::FD_CLOEXEC);
+                    }
+                }
+            }
+            (Some(pipe_fds[0]), Some(pipe_fds[1]))
+        } else {
+            (None, None)
+        };
+
         let stop_clone = Arc::clone(&stop_flag);
+        let pending_clone = Arc::clone(&has_pending);
         let inbox_clone = Arc::clone(&inbox);
         let handle = thread::Builder::new()
             .name("franca-ipc".into())
             .spawn(move || {
-                ipc_accept_loop(listener, stop_clone, inbox_clone);
+                ipc_accept_loop(
+                    listener,
+                    wake_read_fd,
+                    stop_clone,
+                    pending_clone,
+                    inbox_clone,
+                );
             })
-            .map_err(|e| format!("IPC thread spawn failed: {e}"))?;
+            .map_err(|e| {
+                if let Some(fd) = wake_read_fd {
+                    unsafe { libc::close(fd); }
+                }
+                if let Some(fd) = wake_write_fd {
+                    unsafe { libc::close(fd); }
+                }
+                format!("IPC thread spawn failed: {e}")
+            })?;
 
         Ok(Self {
             key,
@@ -256,7 +295,9 @@ impl IpcServer {
             registry_path,
             started_unix,
             stop_flag,
+            has_pending,
             inbox,
+            wake_write_fd,
             thread: Some(handle),
         })
     }
@@ -284,6 +325,9 @@ impl IpcServer {
     }
 
     pub fn drain_pending(&self) -> Vec<PendingIpcCommand> {
+        if !self.has_pending.swap(false, Ordering::AcqRel) {
+            return Vec::new();
+        }
         if let Ok(mut guard) = self.inbox.lock() {
             std::mem::take(&mut *guard)
         } else {
@@ -293,6 +337,14 @@ impl IpcServer {
 
     pub fn shutdown(&mut self) {
         self.stop_flag.store(true, Ordering::SeqCst);
+        #[cfg(unix)]
+        if let Some(fd) = self.wake_write_fd.take() {
+            let byte: u8 = 1;
+            unsafe {
+                let _ = libc::write(fd, &byte as *const u8 as *const libc::c_void, 1);
+                libc::close(fd);
+            }
+        }
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }
@@ -310,13 +362,44 @@ impl Drop for IpcServer {
 #[cfg(unix)]
 fn ipc_accept_loop(
     listener: std::os::unix::net::UnixListener,
+    wake_read_fd: Option<libc::c_int>,
     stop_flag: Arc<AtomicBool>,
+    has_pending: Arc<AtomicBool>,
     inbox: Arc<Mutex<Vec<PendingIpcCommand>>>,
 ) {
+    use std::os::unix::io::AsRawFd;
+    let fd = listener.as_raw_fd();
     let workers = Arc::new(());
-    while !stop_flag.load(Ordering::SeqCst) {
+    while !stop_flag.load(Ordering::Acquire) {
         if Arc::strong_count(&workers) > MAX_CLIENTS {
-            thread::sleep(Duration::from_millis(15));
+            thread::sleep(Duration::from_millis(25));
+            continue;
+        }
+        let mut pfds = [
+            libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake_read_fd.unwrap_or(-1),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let (nfds, timeout_ms) = if wake_read_fd.is_some() {
+            (2 as libc::nfds_t, -1)
+        } else {
+            (1 as libc::nfds_t, 100)
+        };
+        let ready = unsafe { libc::poll(pfds.as_mut_ptr(), nfds, timeout_ms) };
+        if ready <= 0 {
+            continue;
+        }
+        if pfds[1].revents != 0 {
+            break;
+        }
+        if (pfds[0].revents & libc::POLLIN) == 0 {
             continue;
         }
         match listener.accept() {
@@ -325,31 +408,34 @@ fn ipc_accept_loop(
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                 let inbox_ref = Arc::clone(&inbox);
+                let pending_ref = Arc::clone(&has_pending);
                 let worker = workers.clone();
                 // Handle each client on a short-lived worker so slow commands never block new accepts
                 let _ = thread::Builder::new()
                     .name("franca-ipc-conn".into())
                     .spawn(move || {
                         let _worker = worker;
-                        handle_client(stream, inbox_ref);
+                        handle_client(stream, pending_ref, inbox_ref);
                     });
             }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(15));
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
             Err(_) => {
-                if stop_flag.load(Ordering::SeqCst) {
+                if stop_flag.load(Ordering::Acquire) {
                     break;
                 }
                 thread::sleep(Duration::from_millis(50));
             }
         }
     }
+    if let Some(rfd) = wake_read_fd {
+        unsafe { libc::close(rfd); }
+    }
 }
 
 #[cfg(unix)]
 fn handle_client(
     mut stream: std::os::unix::net::UnixStream,
+    has_pending: Arc<AtomicBool>,
     inbox: Arc<Mutex<Vec<PendingIpcCommand>>>,
 ) {
     let mut reader = BufReader::new((&stream).take(MAX_REQUEST_BYTES as u64 + 1));
@@ -402,6 +488,7 @@ fn handle_client(
             request: req,
             reply_tx: tx,
         });
+        has_pending.store(true, Ordering::Release);
     } else {
         let _ = write_response(&mut stream, &IpcResponse::err("IPC queue lock poisoned"));
         return;
