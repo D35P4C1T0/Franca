@@ -4118,12 +4118,17 @@ private:
         const float* cvIn[cvInCount+cvsInCount];
         /* */ float* cvOut[cvOutCount];
 
+        bool missingAudioBuffer = false;
+
         for (uint32_t i=0; i < audioInCount; ++i)
         {
             if (CarlaEngineAudioPort* const port = plugin->getAudioInPort(i))
                 audioIn[i] = port->getBuffer();
             else
                 audioIn[i] = nullptr;
+
+            if (audioIn[i] == nullptr)
+                missingAudioBuffer = true;
         }
 
         for (uint32_t i=0; i < audioOutCount; ++i)
@@ -4132,7 +4137,13 @@ private:
                 audioOut[i] = port->getBuffer();
             else
                 audioOut[i] = nullptr;
+
+            if (audioOut[i] == nullptr)
+                missingAudioBuffer = true;
         }
+
+        if (missingAudioBuffer)
+            return;
 
         for (uint32_t i=0; i < cvInCount; ++i)
         {

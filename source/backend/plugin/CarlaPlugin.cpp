@@ -2421,7 +2421,9 @@ void CarlaPlugin::unlock() noexcept
 void CarlaPlugin::initBuffers() const noexcept
 {
     const EngineProcessMode mode = pData->engine->getProccessMode();
-    if (mode == ENGINE_PROCESS_MODE_SINGLE_CLIENT || mode == ENGINE_PROCESS_MODE_MULTIPLE_CLIENTS)
+    if (mode == ENGINE_PROCESS_MODE_SINGLE_CLIENT ||
+        mode == ENGINE_PROCESS_MODE_MULTIPLE_CLIENTS ||
+        (pData->options & PLUGIN_OPTION_STANDALONE_NODE) != 0)
     {
         pData->audioIn.initBuffers();
         pData->audioOut.initBuffers();

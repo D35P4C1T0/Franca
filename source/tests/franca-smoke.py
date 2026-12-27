@@ -172,6 +172,45 @@ class ProjectTests(TestCase):
 class AudioEngineRegressionTests(TestCase):
     """Real audio-processing regression tests compiled against libcarla_standalone2.so."""
 
+    def test_standalone_node_processes_under_jack(self):
+        """Regression: standalone patchbay nodes in Rack/Patchbay mode must init JACK port buffers."""
+        import time
+        from carla_backend import (
+            ENGINE_OPTION_AUDIO_DRIVER,
+            ENGINE_PROCESS_MODE_PATCHBAY,
+        )
+
+        PLUGIN_OPTION_STANDALONE_NODE = 0x2000
+        for mode_name, mode in (
+            ("rack", ENGINE_PROCESS_MODE_CONTINUOUS_RACK),
+            ("patchbay", ENGINE_PROCESS_MODE_PATCHBAY),
+        ):
+            host = CarlaHostDLL(str(BIN / "libcarla_standalone2.so"), False)
+            host.set_engine_option(ENGINE_OPTION_OSC_ENABLED, 0, "")
+            host.set_engine_option(ENGINE_OPTION_PROCESS_MODE, mode, "")
+            host.set_engine_option(ENGINE_OPTION_AUDIO_DRIVER, 0, "JACK")
+            if not host.engine_init("JACK", f"franca-smoke-standalone-{mode_name}"):
+                self.skipTest(f"JACK server unavailable: {host.get_last_error()}")
+            try:
+                self.assertTrue(
+                    host.add_plugin(
+                        BINARY_NATIVE,
+                        PLUGIN_INTERNAL,
+                        "",
+                        "Standalone Gain",
+                        "audiogain_s",
+                        0,
+                        None,
+                        PLUGIN_OPTION_STANDALONE_NODE,
+                    ),
+                    host.get_last_error(),
+                )
+                for _ in range(10):
+                    host.engine_idle()
+                    time.sleep(0.02)
+            finally:
+                host.engine_close()
+
     @staticmethod
     def _cc():
         return environ.get("CC") or shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")

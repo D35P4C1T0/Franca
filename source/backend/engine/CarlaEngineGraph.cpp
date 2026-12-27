@@ -2229,6 +2229,9 @@ void PatchbayGraph::removeAllPlugins(const bool aboutToClose)
         const CarlaPluginPtr plugin = kEngine->getPlugin(i);
         CARLA_SAFE_ASSERT_CONTINUE(plugin.get() != nullptr);
 
+        if ((plugin->getOptionsEnabled() & PLUGIN_OPTION_STANDALONE_NODE) != 0)
+            continue;
+
         AudioProcessorGraph::Node* const node(graph.getNodeForId(plugin->getPatchbayNodeId()));
         CARLA_SAFE_ASSERT_CONTINUE(node != nullptr);
 
