@@ -5,14 +5,14 @@
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix ui:   <http://lv2plug.in/ns/extensions/ui#> .
 
-<http://kxstudio.sf.net/carla/plugins/audiofile>
+<https://d35p4c1t0.github.io/Franca/lv2/plugins/audiofile>
     a lv2:Plugin ;
-    lv2:binary <carla.so> ;
+    lv2:binary <franca.so> ;
     rdfs:seeAlso <audiofile.ttl> .
 
-<http://kxstudio.sf.net/carla/plugins/midifile>
+<https://d35p4c1t0.github.io/Franca/lv2/plugins/midifile>
     a lv2:Plugin ;
-    lv2:binary <carla.so> ;
+    lv2:binary <franca.so> ;
     rdfs:seeAlso <midifile.ttl> .
 
 <http://kxstudio.sf.net/carla/file>

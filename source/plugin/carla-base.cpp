@@ -25,6 +25,18 @@
 #ifdef CARLA_NATIVE_PLUGIN_LV2
 #include "lv2/lv2.h"
 
+static constexpr const char* const kFrancaLv2ProjectUri      = "https://d35p4c1t0.github.io/Franca";
+static constexpr const char* const kFrancaLv2PluginUriPrefix = "https://d35p4c1t0.github.io/Franca/lv2/plugins/";
+static constexpr const char* const kFrancaLv2UiExtUri        = "https://d35p4c1t0.github.io/Franca/lv2/ui-ext";
+static constexpr const char* const kFrancaLv2UiBridgeExtUri  = "https://d35p4c1t0.github.io/Franca/lv2/ui-bridge-ext";
+
+static inline const char* franca_lv2_uri_slug(const char* const label) noexcept
+{
+    if (std::strncmp(label, "carla", 5) == 0 && label[5] != '\0')
+        return label + 5;
+    return label;
+}
+
 // defined in CarlaPluginNative.cpp
 std::size_t carla_getNativePluginCount() noexcept;
 const NativePluginDescriptor* carla_getNativePluginDescriptor(const std::size_t index) noexcept;

@@ -14,6 +14,8 @@ Franca reads and writes Carla projects (`.carxp`) and can load Carla presets (`.
 
 Franca hosts native and Wine-bridged plugins. Linux builds retain LV2, VST3, VST2, CLAP, LADSPA, DSSI, JSFX, SF2/SF3, SFZ, and Carla’s internal plugins. Some formats require optional system libraries.
 
-Run `make` to build Franca on Linux. See [INSTALL.md](INSTALL.md) for dependencies, installation, Wine helpers, and smoke tests.
+Franca also builds as an LV2 plugin bundle (`franca.lv2`, providing **Franca Rack** and **Franca Patchbay** along with the built-in utility plugins) so you can load Franca chains directly inside a DAW.
+
+Run `make` to build Franca and `franca.lv2` on Linux. See [INSTALL.md](INSTALL.md) for dependencies, installation, Wine helpers, and smoke tests.
 
 Licensed under the [GNU General Public License, version 2 or later](LICENSE).

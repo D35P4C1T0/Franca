@@ -40,7 +40,7 @@ all: native
 
 ifeq ($(LINUX),true)
 ifneq ($(CROSS_COMPILING),true)
-all: franca-ui
+all: franca-ui lv2
 endif
 endif
 
@@ -303,6 +303,9 @@ lv2-bundles-dep: $(MODULEDIR)/audio_decoder.a $(MODULEDIR)/water.a $(MODULEDIR)/
 
 lv2-bundles: lv2-bundles-dep
 	@$(MAKE) -C source/plugin bundles
+
+lv2: backend bridges-plugin bridges-ui discovery frontend $(MODULEDIR)/carla_engine_plugin.a
+	@$(MAKE) -C source/plugin lv2
 
 plugin: backend bridges-plugin bridges-ui discovery $(MODULEDIR)/carla_engine_plugin.a
 	@$(MAKE) -C source/plugin
@@ -602,12 +605,30 @@ else
 	@false
 endif
 
-install: install_main
+install_lv2:
+ifneq ($(wildcard bin/franca.lv2/manifest.ttl),)
+	install -d "$(DESTDIR)$(LIBDIR)/lv2/franca.lv2"
+	install -m 644 bin/franca.lv2/*.ttl "$(DESTDIR)$(LIBDIR)/lv2/franca.lv2/"
+	install -m 755 bin/franca.lv2/*$(LIB_EXT) "$(DESTDIR)$(LIBDIR)/lv2/franca.lv2/"
+	ln -sfn "$$(realpath -m --relative-to="$(LIBDIR)/lv2/franca.lv2" "$(FRANCA_DATADIR)/resources")" \
+		"$(DESTDIR)$(LIBDIR)/lv2/franca.lv2/resources"
+	@for helper in $(FRANCA_HELPERS); do \
+		base="$$(basename "$$helper")"; \
+		ln -sfn "$$(realpath -m --relative-to="$(LIBDIR)/lv2/franca.lv2" "$(FRANCA_LIBDIR)/$$base")" \
+			"$(DESTDIR)$(LIBDIR)/lv2/franca.lv2/$$base" || exit 1; \
+	done
+ifneq ($(wildcard bin/styles/*),)
+	ln -sfn "$$(realpath -m --relative-to="$(LIBDIR)/lv2/franca.lv2" "$(FRANCA_LIBDIR)/styles")" \
+		"$(DESTDIR)$(LIBDIR)/lv2/franca.lv2/styles"
+endif
+endif
+
+install: install_main install_lv2
 
 uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/franca" "$(DESTDIR)$(BINDIR)/francamsg" "$(DESTDIR)$(DATADIR)/applications/franca.desktop" \
 		"$(DESTDIR)$(DATADIR)/mime/packages/franca.xml" "$(DESTDIR)$(DATADIR)/icons/hicolor/256x256/apps/franca.png"
-	rm -rf "$(DESTDIR)$(FRANCA_LIBDIR)" "$(DESTDIR)$(FRANCA_DATADIR)"
+	rm -rf "$(DESTDIR)$(FRANCA_LIBDIR)" "$(DESTDIR)$(FRANCA_DATADIR)" "$(DESTDIR)$(LIBDIR)/lv2/franca.lv2"
 
 # ---------------------------------------------------------------------------------------------------------------------
 

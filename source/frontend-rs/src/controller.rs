@@ -1152,7 +1152,7 @@ impl FrancaCore {
     pub fn file_open_dialog(&mut self) {
         let mut dlg = rfd::FileDialog::new()
             .set_title("Open Franca Project")
-            .add_filter("Carla/Franca Projects", &["carxp"]);
+            .add_filter("Franca Projects", &["carxp"]);
         if Path::new(&self.settings.project_folder).exists() {
             dlg = dlg.set_directory(&self.settings.project_folder);
         }
@@ -1243,7 +1243,7 @@ impl FrancaCore {
     pub fn file_save_as_dialog(&mut self) -> bool {
         let mut dlg = rfd::FileDialog::new()
             .set_title("Save Franca Project")
-            .add_filter("Carla/Franca Projects", &["carxp"])
+            .add_filter("Franca Projects", &["carxp"])
             .set_file_name("project.carxp");
         if Path::new(&self.settings.project_folder).exists() {
             dlg = dlg.set_directory(&self.settings.project_folder);

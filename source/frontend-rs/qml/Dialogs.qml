@@ -176,7 +176,7 @@ Item {
                     spacing: 2
                     Kirigami.Heading { text: "Franca"; level: 2 }
                     Controls.Label {
-                        text: qsTr("Audio Plugin Host (Carla %1 backend)").arg(aboutDialog.aboutData.version || "")
+                        text: qsTr("Audio Plugin Host %1").arg(aboutDialog.aboutData.version || "")
                     }
                     Controls.Label {
                         text: qsTr("Native Rust + KDE Kirigami / Qt 6 UI")

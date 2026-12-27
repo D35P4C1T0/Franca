@@ -26,12 +26,14 @@ Keep your existing Wine prefix and plugin paths in Preferences. For a fresh conf
 
 ## Install
 
-After building, run `make install` with a writable `PREFIX`, or use the privileges required by your chosen prefix. Franca installs one launcher, a desktop entry, and private runtime files. `DESTDIR` is available for staging packages.
+After building, run `make install` with a writable `PREFIX`, or use the privileges required by your chosen prefix. Franca installs its launcher, desktop entry, private runtime files, and the `franca.lv2` plugin bundle into `$PREFIX/lib/lv2/franca.lv2`. `DESTDIR` is available for staging packages.
 
 ```sh
 make install PREFIX="$HOME/.local"
 "$HOME/.local/bin/franca"
 ```
+
+To build only the LV2 plugin bundle, run `make lv2` (output in `bin/franca.lv2`).
 
 ## Flatpak
 

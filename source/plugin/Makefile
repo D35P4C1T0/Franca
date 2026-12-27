@@ -1,7 +1,7 @@
 #!/usr/bin/make -f
-# Makefile for carla-plugin #
-# ------------------------- #
-# Created by falkTX
+# Makefile for Franca plugins #
+# --------------------------- #
+# Based on Carla by falkTX
 #
 
 CWD=..
@@ -194,20 +194,22 @@ TARGETS = \
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-ifneq ($(STATIC_PLUGIN_TARGET),true)
-
-TARGETS += \
-	$(BINDIR)/carla.lv2/carla$(LIB_EXT)
+LV2_TARGETS = \
+	$(BINDIR)/franca.lv2/franca$(LIB_EXT)
 
 ifeq ($(HAVE_PYQT),true)
-TARGETS += \
-	$(BINDIR)/carla.lv2/carla-ui$(LIB_EXT)
+LV2_TARGETS += \
+	$(BINDIR)/franca.lv2/franca-ui$(LIB_EXT)
 endif
 
 ifeq ($(CAN_GENERATE_LV2_TTL),true)
-TARGETS += \
-	$(BINDIR)/carla.lv2/manifest.ttl
+LV2_TARGETS += \
+	$(BINDIR)/franca.lv2/manifest.ttl
 endif
+
+ifneq ($(STATIC_PLUGIN_TARGET),true)
+
+TARGETS += $(LV2_TARGETS)
 
 ifneq ($(HAIKU),true)
 ifeq ($(HAVE_DGL),true)
@@ -232,6 +234,8 @@ endif # !STATIC_PLUGIN_TARGET
 
 all: $(TARGETS)
 
+lv2: $(LV2_TARGETS)
+
 ifeq ($(WINDOWS),true)
 wine: $(BINDIR)/CarlaVstShellBridged.dll $(BINDIR)/CarlaVstFxShellBridged.dll
 else
@@ -245,12 +249,12 @@ static: $(OBJDIR)/carla-host-plugin.cpp.o
 BUNDLES = audiogain files miditools
 
 bundles: \
-	$(BINDIR)/carla-audiogain.lv2/manifest.ttl \
-	$(BINDIR)/carla-audiogain.lv2/carla$(LIB_EXT) \
-	$(BINDIR)/carla-files.lv2/manifest.ttl \
-	$(BINDIR)/carla-files.lv2/carla$(LIB_EXT) \
-	$(BINDIR)/carla-miditools.lv2/manifest.ttl \
-	$(BINDIR)/carla-miditools.lv2/carla$(LIB_EXT)
+	$(BINDIR)/franca-audiogain.lv2/manifest.ttl \
+	$(BINDIR)/franca-audiogain.lv2/franca$(LIB_EXT) \
+	$(BINDIR)/franca-files.lv2/manifest.ttl \
+	$(BINDIR)/franca-files.lv2/franca$(LIB_EXT) \
+	$(BINDIR)/franca-miditools.lv2/manifest.ttl \
+	$(BINDIR)/franca-miditools.lv2/franca$(LIB_EXT)
 
 BUNDLE_LIBS += $(MODULEDIR)/water.files.a
 BUNDLE_LIBS += $(WATER_LIBS)
@@ -265,9 +269,9 @@ BUNDLE_FILES_LIBS += $(WATER_LIBS)
 
 clean:
 	rm -f $(OBJDIR)/*.o $(TARGETS)
-	rm -f $(BINDIR)/carla.lv2/*.*
-	rm -f $(BINDIR)/carla-lv2-export$(APP_EXT)
-	rm -rf $(BINDIR)/carla-*.lv2
+	rm -rf $(BINDIR)/franca.lv2 $(BINDIR)/carla.lv2
+	rm -f $(BINDIR)/franca-lv2-export$(APP_EXT) $(BINDIR)/carla-lv2-export$(APP_EXT)
+	rm -rf $(BINDIR)/franca-*.lv2 $(BINDIR)/carla-*.lv2
 
 debug:
 	$(MAKE) DEBUG=true
@@ -293,35 +297,35 @@ $(BINDIR)/libcarla_native-plugin$(LIB_EXT): $(OBJDIR)/carla-native-plugin.cpp.o 
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-$(BINDIR)/carla.lv2/carla$(LIB_EXT): $(OBJDIR)/carla-lv2.cpp.o $(LIBS)
-	-@mkdir -p $(BINDIR)/carla.lv2
-	@echo "Linking carla.lv2/carla$(LIB_EXT)"
+$(BINDIR)/franca.lv2/franca$(LIB_EXT): $(OBJDIR)/carla-lv2.cpp.o $(LIBS)
+	-@mkdir -p $(BINDIR)/franca.lv2
+	@echo "Linking franca.lv2/franca$(LIB_EXT)"
 	$(SILENT)$(CXX) $< $(BUILD_CXX_FLAGS) $(LIBS_START) $(LIBS) $(LIBS_END) $(SHARED) $(SYMBOLS_LV2) $(NATIVE_LINK_FLAGS) -o $@
 
-$(BINDIR)/carla.lv2/carla-ui$(LIB_EXT): $(OBJDIR)/carla-lv2-ui.cpp.o $(LIBS_ui)
-	-@mkdir -p $(BINDIR)/carla.lv2
-	@echo "Linking carla.lv2/carla-ui$(LIB_EXT)"
+$(BINDIR)/franca.lv2/franca-ui$(LIB_EXT): $(OBJDIR)/carla-lv2-ui.cpp.o $(LIBS_ui)
+	-@mkdir -p $(BINDIR)/franca.lv2
+	@echo "Linking franca.lv2/franca-ui$(LIB_EXT)"
 	$(SILENT)$(CXX) $< $(BUILD_CXX_FLAGS) $(LIBS_START) $(LIBS_ui) $(LIBS_END) $(SHARED) $(SYMBOLS_LV2_UI) $(NATIVE_LINK_FLAGS) -o $@
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-$(BINDIR)/carla-%.lv2/manifest.ttl: $(DATADIR)/lv2-bundles/%/*.ttl
+$(BINDIR)/franca-%.lv2/manifest.ttl: $(DATADIR)/lv2-bundles/%/*.ttl
 	-@mkdir -p $(shell dirname $@)
 	$(SILENT)cp -v $^ $(shell dirname $@)
 
-$(BINDIR)/carla-audiogain.lv2/carla$(LIB_EXT): $(OBJDIR)/carla-lv2-bundles.cpp.audiogain.o $(MODULEDIR)/native-plugins_audiogain.a
-	-@mkdir -p $(BINDIR)/carla-audiogain.lv2
-	@echo "Linking carla-audiogain.lv2/carla$(LIB_EXT)"
+$(BINDIR)/franca-audiogain.lv2/franca$(LIB_EXT): $(OBJDIR)/carla-lv2-bundles.cpp.audiogain.o $(MODULEDIR)/native-plugins_audiogain.a
+	-@mkdir -p $(BINDIR)/franca-audiogain.lv2
+	@echo "Linking franca-audiogain.lv2/franca$(LIB_EXT)"
 	$(SILENT)$(CXX) $^ $(BUILD_CXX_FLAGS) $(SHARED) $(SYMBOLS_LV2) $(BUNDLE_LIBS) $(LINK_FLAGS) -o $@
 
-$(BINDIR)/carla-files.lv2/carla$(LIB_EXT): $(OBJDIR)/carla-lv2-bundles.cpp.files.o $(MODULEDIR)/native-plugins_files.a
-	-@mkdir -p $(BINDIR)/carla-files.lv2
-	@echo "Linking carla-files.lv2/carla$(LIB_EXT)"
+$(BINDIR)/franca-files.lv2/franca$(LIB_EXT): $(OBJDIR)/carla-lv2-bundles.cpp.files.o $(MODULEDIR)/native-plugins_files.a
+	-@mkdir -p $(BINDIR)/franca-files.lv2
+	@echo "Linking franca-files.lv2/franca$(LIB_EXT)"
 	$(SILENT)$(CXX) $^ $(BUILD_CXX_FLAGS) $(SHARED) $(SYMBOLS_LV2) $(BUNDLE_FILES_LIBS) $(LINK_FLAGS) -o $@
 
-$(BINDIR)/carla-miditools.lv2/carla$(LIB_EXT): $(OBJDIR)/carla-lv2-bundles.cpp.miditools.o $(MODULEDIR)/native-plugins_miditools.a
-	-@mkdir -p $(BINDIR)/carla-miditools.lv2
-	@echo "Linking carla-miditools.lv2/carla$(LIB_EXT)"
+$(BINDIR)/franca-miditools.lv2/franca$(LIB_EXT): $(OBJDIR)/carla-lv2-bundles.cpp.miditools.o $(MODULEDIR)/native-plugins_miditools.a
+	-@mkdir -p $(BINDIR)/franca-miditools.lv2
+	@echo "Linking franca-miditools.lv2/franca$(LIB_EXT)"
 	$(SILENT)$(CXX) $^ $(BUILD_CXX_FLAGS) $(SHARED) $(SYMBOLS_LV2) $(BUNDLE_LIBS) $(LINK_FLAGS) -o $@
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -501,18 +505,19 @@ $(OBJDIR)/carla-vst-export.cpp.dll.o: carla-vst-export.cpp
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-$(BINDIR)/carla.lv2/manifest.ttl: $(OBJDIR)/carla-lv2-export.cpp.o $(BINDIR)/carla.lv2/carla$(LIB_EXT)
-	-@mkdir -p $(BINDIR)/carla.lv2
-	@echo "Linking carla-lv2-export$(APP_EXT)"
-	$(SILENT)$(CXX) $< $(LIBS_START) $(LIBS) $(LIBS_END) $(NATIVE_LINK_FLAGS) -o $(BINDIR)/carla-lv2-export$(APP_EXT)
+$(BINDIR)/franca.lv2/manifest.ttl: $(OBJDIR)/carla-lv2-export.cpp.o $(BINDIR)/franca.lv2/franca$(LIB_EXT)
+	-@mkdir -p $(BINDIR)/franca.lv2
+	@echo "Linking franca-lv2-export$(APP_EXT)"
+	$(SILENT)$(CXX) $< $(LIBS_START) $(LIBS) $(LIBS_END) $(NATIVE_LINK_FLAGS) -o $(BINDIR)/franca-lv2-export$(APP_EXT)
 
 	@echo "Generating LV2 ttl data"
-	$(SILENT)cd $(BINDIR) && $(EXE_WRAPPER) ./carla-lv2-export$(APP_EXT)
-	$(SILENT)cd $(BINDIR)/carla.lv2 && ln -sf ../*bridge-* ../carla-discovery-* .
+	$(SILENT)cd $(BINDIR) && $(EXE_WRAPPER) ./franca-lv2-export$(APP_EXT)
+	$(SILENT)cd $(BINDIR)/franca.lv2 && ln -sf ../resources ../*bridge-* ../carla-discovery-* .
+	$(SILENT)if [ -d $(BINDIR)/styles ]; then cd $(BINDIR)/franca.lv2 && ln -sf ../styles .; fi
 
-$(BINDIR)/carla-lv2-export$(APP_EXT): $(OBJDIR)/carla-lv2-export.cpp.o
+$(BINDIR)/franca-lv2-export$(APP_EXT): $(OBJDIR)/carla-lv2-export.cpp.o
 	-@mkdir -p $(BINDIR)
-	@echo "Linking carla-lv2-export$(APP_EXT)"
+	@echo "Linking franca-lv2-export$(APP_EXT)"
 	$(SILENT)$(CXX) $< $(BUILD_CXX_FLAGS) $(LIBS_START) $(LIBS) $(LIBS_END) $(NATIVE_LINK_FLAGS) -o $@
 
 $(OBJDIR)/carla-lv2-export.cpp.o: carla-lv2-export.cpp

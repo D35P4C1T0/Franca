@@ -98,7 +98,7 @@ public:
         }
 
         if (fUI.name == nullptr)
-            fUI.name = carla_strdup("Carla");
+            fUI.name = carla_strdup("Franca");
 
         *widget = nullptr;
     }
@@ -419,7 +419,7 @@ const LV2UI_Descriptor* lv2ui_descriptor(uint32_t index)
     carla_debug("lv2ui_descriptor(%i)", index);
 
     static const LV2UI_Descriptor lv2UiExtDesc = {
-    /* URI            */ "http://kxstudio.sf.net/carla/ui-bridge-ext",
+    /* URI            */ "https://d35p4c1t0.github.io/Franca/lv2/ui-bridge-ext",
     /* instantiate    */ lv2ui_instantiate,
     /* cleanup        */ lv2ui_cleanup,
     /* port_event     */ lv2ui_port_event,

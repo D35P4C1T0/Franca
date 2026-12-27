@@ -83,6 +83,7 @@
 # pragma clang diagnostic pop
 #endif
 
+#include "extra/String.hpp"
 #include "lv2_rdf.hpp"
 
 #if defined(CARLA_UTILS_USE_QT)

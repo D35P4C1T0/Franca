@@ -111,19 +111,18 @@ static void writeManifestFile(PluginListManager& plm, const uint32_t microVersio
     // -------------------------------------------------------------------
     // Project
 
-    text += "<https://kx.studio/carla>\n";
+    text += "<" + String(kFrancaLv2ProjectUri) + ">\n";
     text += "    a owl:Ontology, doap:Project ;\n";
-    text += "    doap:homepage <https://kx.studio/carla> ;\n";
+    text += "    doap:homepage <https://d35p4c1t0.github.io/Franca/> ;\n";
     text += "    doap:maintainer [\n";
-    text += "        foaf:homepage <https://falktx.com/> ;\n";
-    text += "        foaf:mbox <mailto:falktx@falktx.com> ;\n";
-    text += "        foaf:name \"Filipe Coelho\" ;\n";
+    text += "        foaf:homepage <https://github.com/D35P4C1T0/Franca> ;\n";
+    text += "        foaf:name \"Franca\" ;\n";
     text += "    ] ;\n";
-    text += "    doap:name \"Carla\" ;\n";
-    text += "    doap:shortdesc \"fully-featured audio plugin host.\" ;\n";
+    text += "    doap:name \"Franca\" ;\n";
+    text += "    doap:shortdesc \"Rack-based audio plugin host for Linux.\" ;\n";
     text += "    lv2:microVersion " + String(microVersion) + " ;\n";
     text += "    lv2:minorVersion " + String(minorVersion) + " ;\n";
-    text += "    lv2:symbol \"carla\" .\n";
+    text += "    lv2:symbol \"franca\" .\n";
     text += "\n";
 
     // -------------------------------------------------------------------
@@ -145,13 +144,13 @@ static void writeManifestFile(PluginListManager& plm, const uint32_t microVersio
         const NativePluginDescriptor* const& pluginDesc(it.getValue(nullptr));
         CARLA_SAFE_ASSERT_CONTINUE(pluginDesc != nullptr);
 
-        const String label(pluginDesc->label);
+        const String slug(franca_lv2_uri_slug(pluginDesc->label));
 
-        text += "<http://kxstudio.sf.net/carla/plugins/" + label + ">\n";
+        text += "<" + String(kFrancaLv2PluginUriPrefix) + slug + ">\n";
         text += "    a lv2:Plugin ;\n";
-        text += "    lv2:binary <carla" PLUGIN_EXT "> ;\n";
-        text += "    lv2:project <https://kx.studio/carla> ;\n";
-        text += "    rdfs:seeAlso <" + label + ".ttl> .\n";
+        text += "    lv2:binary <franca" PLUGIN_EXT "> ;\n";
+        text += "    lv2:project <" + String(kFrancaLv2ProjectUri) + "> ;\n";
+        text += "    rdfs:seeAlso <" + slug + ".ttl> .\n";
         text += "\n";
     }
 
@@ -159,9 +158,9 @@ static void writeManifestFile(PluginListManager& plm, const uint32_t microVersio
     // UI
 
 #ifdef HAVE_PYQT
-    text += "<http://kxstudio.sf.net/carla/ui-ext>\n";
+    text += "<" + String(kFrancaLv2UiExtUri) + ">\n";
     text += "    a <" LV2_EXTERNAL_UI__Widget "> ;\n";
-    text += "    ui:binary <carla" PLUGIN_EXT "> ;\n";
+    text += "    ui:binary <franca" PLUGIN_EXT "> ;\n";
     text += "    lv2:extensionData <" LV2_UI__idleInterface "> ,\n";
     text += "                      <" LV2_UI__showInterface "> ,\n";
     text += "                      <" LV2_PROGRAMS__UIInterface "> ;\n";
@@ -171,9 +170,9 @@ static void writeManifestFile(PluginListManager& plm, const uint32_t microVersio
     text += "\n";
 
 #  if 0
-    text += "<http://kxstudio.sf.net/carla/ui-bridge-ext>\n";
+    text += "<" + String(kFrancaLv2UiBridgeExtUri) + ">\n";
     text += "    a <" LV2_EXTERNAL_UI__Widget "> ;\n";
-    text += "    ui:binary <carla-ui" PLUGIN_EXT "> ;\n";
+    text += "    ui:binary <franca-ui" PLUGIN_EXT "> ;\n";
     text += "    lv2:extensionData <" LV2_UI__idleInterface "> ,\n";
     text += "                      <" LV2_UI__showInterface "> ,\n";
     text += "                      <" LV2_PROGRAMS__UIInterface "> .\n";
@@ -206,7 +205,7 @@ static void writeManifestFile(PluginListManager& plm, const uint32_t microVersio
     // -------------------------------------------------------------------
     // Write file now
 
-    std::fstream manifest("carla.lv2/manifest.ttl", std::ios::out);
+    std::fstream manifest("franca.lv2/manifest.ttl", std::ios::out);
     manifest << text.toRawUTF8();
     manifest.close();
 }
@@ -222,7 +221,8 @@ static void writePluginFile(const NativePluginDescriptor* const pluginDesc,
                             const uint32_t microVersion, const uint32_t minorVersion)
 {
     const water::String pluginLabel(pluginDesc->label);
-    const water::String pluginFile("carla.lv2/" + pluginLabel + ".ttl");
+    const water::String pluginSlug(franca_lv2_uri_slug(pluginDesc->label));
+    const water::String pluginFile("franca.lv2/" + pluginSlug + ".ttl");
 
     uint32_t portIndex = 0;
     water::String text;
@@ -278,7 +278,7 @@ static void writePluginFile(const NativePluginDescriptor* const pluginDesc,
     // -------------------------------------------------------------------
     // Plugin URI
 
-    text += "<http://kxstudio.sf.net/carla/plugins/" + pluginLabel + ">\n";
+    text += "<" + String(kFrancaLv2PluginUriPrefix) + pluginSlug + ">\n";
 
     // -------------------------------------------------------------------
     // Category
@@ -374,7 +374,7 @@ static void writePluginFile(const NativePluginDescriptor* const pluginDesc,
 #ifdef HAVE_PYQT
     if ((pluginDesc->hints & NATIVE_PLUGIN_HAS_UI) != 0 && (pluginDesc->hints & NATIVE_PLUGIN_NEEDS_UI_OPEN_SAVE) == 0)
     {
-        text += "    ui:ui <http://kxstudio.sf.net/carla/ui-ext> ;\n";
+        text += "    ui:ui <" + String(kFrancaLv2UiExtUri) + "> ;\n";
         text += "\n";
     }
 #endif
@@ -745,7 +745,7 @@ static void writePluginFile(const NativePluginDescriptor* const pluginDesc,
 
     text += "    lv2:microVersion " + String(microVersion) + " ;\n";
     text += "    lv2:minorVersion " + String(minorVersion) + " ;\n";
-    text += "    lv2:symbol \"" + String(pluginDesc->label).toBasic() + "\" .\n";
+    text += "    lv2:symbol \"" + String(franca_lv2_uri_slug(pluginDesc->label)).toBasic() + "\" .\n";
 
 #if 0
     // -------------------------------------------------------------------

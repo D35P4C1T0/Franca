@@ -1,7 +1,7 @@
 #!/usr/bin/make -f
-# Makefile for Carla #
-# ------------------ #
-# Created by falkTX
+# Makefile for Franca #
+# ------------------- #
+# Based on Carla by falkTX
 #
 
 # NOTE to be imported from main Makefile

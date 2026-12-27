@@ -586,7 +586,7 @@ if __name__ == '__main__':
 
     isPatchbay = sys.argv[0].rsplit(os.path.sep)[-1].lower().replace(".exe","") == "carla-plugin-patchbay"
 
-    host = initHost("Carla-Plugin", None, False, True, True, PluginHost)
+    host = initHost("Franca-Plugin", None, False, True, True, PluginHost)
     host.processMode       = ENGINE_PROCESS_MODE_PATCHBAY if isPatchbay else ENGINE_PROCESS_MODE_CONTINUOUS_RACK
     host.processModeForced = True
     host.nextProcessMode   = host.processMode

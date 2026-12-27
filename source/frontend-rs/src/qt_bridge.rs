@@ -1682,7 +1682,7 @@ impl qobject::FrancaController {
         }
         if let Some(path) = rfd::FileDialog::new()
             .set_title("Load Plugin State")
-            .add_filter("Carla Plugin State", &["carxs"])
+            .add_filter("Franca Plugin State", &["carxs"])
             .pick_file()
         {
             let core = &mut self.as_mut().rust_mut().core;
@@ -1706,7 +1706,7 @@ impl qobject::FrancaController {
         }
         if let Some(mut path) = rfd::FileDialog::new()
             .set_title("Save Plugin State")
-            .add_filter("Carla Plugin State", &["carxs"])
+            .add_filter("Franca Plugin State", &["carxs"])
             .set_file_name("preset.carxs")
             .save_file()
         {

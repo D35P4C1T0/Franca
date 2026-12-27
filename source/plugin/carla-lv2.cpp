@@ -1243,12 +1243,13 @@ static LV2_Handle lv2_instantiate(const LV2_Descriptor* lv2Descriptor, double sa
     const NativePluginDescriptor* pluginDesc  = nullptr;
     const char*                   pluginLabel = nullptr;
 
-    if (std::strncmp(lv2Descriptor->URI, "http://kxstudio.sf.net/carla/plugins/", 37) == 0)
-        pluginLabel = lv2Descriptor->URI+37;
+    const std::size_t prefixLen = std::strlen(kFrancaLv2PluginUriPrefix);
+    if (std::strncmp(lv2Descriptor->URI, kFrancaLv2PluginUriPrefix, prefixLen) == 0)
+        pluginLabel = lv2Descriptor->URI + prefixLen;
 
     if (pluginLabel == nullptr)
     {
-        carla_stderr("Failed to find carla native plugin with URI \"%s\"", lv2Descriptor->URI);
+        carla_stderr("Failed to find Franca native plugin with URI \"%s\"", lv2Descriptor->URI);
         return nullptr;
     }
 
@@ -1261,7 +1262,8 @@ static LV2_Handle lv2_instantiate(const LV2_Descriptor* lv2Descriptor, double sa
         const NativePluginDescriptor* const& tmpDesc(it.getValue(nullptr));
         CARLA_SAFE_ASSERT_CONTINUE(tmpDesc != nullptr);
 
-        if (std::strcmp(tmpDesc->label, pluginLabel) == 0)
+        if (std::strcmp(franca_lv2_uri_slug(tmpDesc->label), pluginLabel) == 0 ||
+            std::strcmp(tmpDesc->label, pluginLabel) == 0)
         {
             pluginDesc = tmpDesc;
             break;
@@ -1270,7 +1272,7 @@ static LV2_Handle lv2_instantiate(const LV2_Descriptor* lv2Descriptor, double sa
 
     if (pluginDesc == nullptr)
     {
-        carla_stderr("Failed to find carla native plugin with label \"%s\"", pluginLabel);
+        carla_stderr("Failed to find Franca native plugin with label \"%s\"", pluginLabel);
         return nullptr;
     }
 
@@ -1512,8 +1514,8 @@ const LV2_Descriptor* lv2_descriptor(uint32_t index)
     CARLA_SAFE_ASSERT_RETURN(pluginDesc != nullptr, nullptr);
 
     String tmpURI;
-    tmpURI  = "http://kxstudio.sf.net/carla/plugins/";
-    tmpURI += pluginDesc->label;
+    tmpURI  = kFrancaLv2PluginUriPrefix;
+    tmpURI += franca_lv2_uri_slug(pluginDesc->label);
 
     carla_debug("lv2_descriptor(%i) - not found, allocating new with uri \"%s\"", index, (const char*)tmpURI);
 
@@ -1547,7 +1549,7 @@ const LV2UI_Descriptor* lv2ui_descriptor(uint32_t index)
     carla_debug("lv2ui_descriptor(%i)", index);
 
     static const LV2UI_Descriptor lv2UiExtDesc = {
-    /* URI            */ "http://kxstudio.sf.net/carla/ui-ext",
+    /* URI            */ kFrancaLv2UiExtUri,
     /* instantiate    */ lv2ui_instantiate,
     /* cleanup        */ lv2ui_cleanup,
     /* port_event     */ lv2ui_port_event,

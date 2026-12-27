@@ -39,7 +39,7 @@ const char* carla_get_complete_license_text()
     if (retText.isEmpty())
     {
         retText =
-        "<p>This current Carla build is using the following features and 3rd-party code:</p>"
+        "<p>Franca is built on the Carla audio engine (by Filipe Coelho / falkTX) and uses the following features and 3rd-party code:</p>"
         "<ul>"
 
         // Plugin formats

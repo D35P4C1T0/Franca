@@ -39,6 +39,9 @@
 /bin/ansi-pedantic-test_*
 /bin/carla
 /bin/franca-ui
+/bin/franca.lv2/
+/bin/franca-*.lv2/
+/bin/franca-lv2-export*
 /bin/carla.lv2/carla-bridge-*
 /source/frontend-rs/target/
 /source/frontend-rs/.qmlls.ini

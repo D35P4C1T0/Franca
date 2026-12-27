@@ -164,6 +164,7 @@ class CarlaApplication():
 
         self.fApp = QCoreApplication(args) if gCarla.nogui else QApplication(args)
         self.fApp.setApplicationName(appName)
+        self.fApp.setApplicationDisplayName("Franca")
         self.fApp.setApplicationVersion(CARLA_VERSION_STRING)
         self.fApp.setOrganizationName("falkTX")
 
@@ -180,8 +181,8 @@ class CarlaApplication():
             self.fApp.setWindowIcon(QIcon(":/scalable/carla-control.svg"))
         else:
             if QT_VERSION >= 0x50700:
-                self.fApp.setDesktopFileName("carla")
-            self.fApp.setWindowIcon(QIcon(":/scalable/carla.svg"))
+                self.fApp.setDesktopFileName("franca")
+            self.fApp.setWindowIcon(QIcon(":/256x256/franca.png"))
 
     def createPaletteBlack(self):
         self.fPalBlack = QPalette()

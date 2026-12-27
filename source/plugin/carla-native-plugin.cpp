@@ -93,7 +93,7 @@ int main()
     const NativeHostDescriptor host = {
         nullptr,
         "", // resourceDir
-        "Carla Plugin UI",
+        "Franca Plugin UI",
         0,
 
         get_buffer_size,
