@@ -136,11 +136,6 @@ source/tests/PipeServer
 source/tests/RtLinkedList
 source/tests/RtLinkedListGnu
 
-# Docs
-doc/CarlaBackend/
-doc/CarlaBridge/
-doc/DISTRHO/
-
 # CX-Freeze builds
 source/dist/
 

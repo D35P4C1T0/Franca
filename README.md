@@ -16,4 +16,4 @@ Franca hosts native and Wine-bridged plugins. Linux builds retain LV2, VST3, VST
 
 Run `make` to build Franca on Linux. See [INSTALL.md](INSTALL.md) for dependencies, installation, Wine helpers, and smoke tests.
 
-Licensed under the [GNU General Public License, version 2 or later](doc/GPL.txt).
+Licensed under the [GNU General Public License, version 2 or later](LICENSE).

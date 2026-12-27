@@ -64,7 +64,7 @@ ln -sfn "../../share/franca/resources" "$BUNDLE_DIR/lib/franca/resources"
 
 # Include README & license
 cp -f "$REPO_ROOT/README.md" "$BUNDLE_DIR/README.md"
-[ -f "$REPO_ROOT/doc/GPL.txt" ] && cp -f "$REPO_ROOT/doc/GPL.txt" "$BUNDLE_DIR/LICENSE"
+[ -f "$REPO_ROOT/LICENSE" ] && cp -f "$REPO_ROOT/LICENSE" "$BUNDLE_DIR/LICENSE"
 
 ARCHIVE_PATH="$OUTPUT_DIR/${BUNDLE_NAME}.tar.gz"
 echo "==> Creating archive $ARCHIVE_PATH"

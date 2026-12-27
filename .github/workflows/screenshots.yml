@@ -2,12 +2,6 @@ name: screenshots
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'source/frontend-rs/qml/**'
-      - 'source/frontend-rs/src/patchbay/**'
-      - '.github/workflows/screenshots.yml'
 
 permissions:
   contents: write
@@ -49,7 +43,8 @@ jobs:
             libxrandr \
             mesa \
             xorg-server-xvfb \
-            lsp-plugins-lv2
+            lsp-plugins-lv2 \
+            libwebp
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -125,7 +120,7 @@ jobs:
           print(f"Saved {out} with {loaded} plugins")
           PY
 
-      - name: Capture Breeze Light and Breeze Dark screenshots
+      - name: Capture Breeze Dark Rack screenshot
         run: |
           mkdir -p "$HOME/.config/franca" /tmp/franca-shots
           cat > "$HOME/.config/franca/settings.json" <<'JSON'
@@ -141,42 +136,28 @@ jobs:
           }
           JSON
 
-          capture_theme() {
-            local suffix="$1"
-            local scheme="$2"
-            cp "$scheme" "$HOME/.config/kdeglobals"
-            cat >> "$HOME/.config/kdeglobals" <<'INI'
+          cp /usr/share/color-schemes/BreezeDark.colors "$HOME/.config/kdeglobals"
+          cat >> "$HOME/.config/kdeglobals" <<'INI'
 
           [Icons]
-          Theme=breeze
+          Theme=breeze-dark
           INI
-            if [ "$suffix" = "dark" ]; then
-              sed -i 's/^Theme=breeze$/Theme=breeze-dark/' "$HOME/.config/kdeglobals"
-            fi
 
-            FRANCA_LIBDIR="$PWD/bin" \
-            FRANCA_SCREENSHOT_DIR="/tmp/franca-shots" \
-            FRANCA_SCREENSHOT_SUFFIX="$suffix" \
-            FRANCA_SCREENSHOT_WIDTH="1180" \
-            FRANCA_SCREENSHOT_HEIGHT="720" \
-            QT_QPA_PLATFORM="xcb" \
-            QT_QPA_PLATFORMTHEME="kde" \
-            QT_QUICK_CONTROLS_STYLE="org.kde.desktop" \
-            LIBGL_ALWAYS_SOFTWARE="1" \
-            timeout 45 xvfb-run -a -s "-screen 0 1280x800x24" \
-              ./bin/franca-ui /tmp/franca-demo/voice-chain.carxp
-          }
-
-          capture_theme light /usr/share/color-schemes/BreezeLight.colors
-          capture_theme dark  /usr/share/color-schemes/BreezeDark.colors
+          FRANCA_LIBDIR="$PWD/bin" \
+          FRANCA_SCREENSHOT_DIR="/tmp/franca-shots" \
+          FRANCA_SCREENSHOT_SUFFIX="dark" \
+          FRANCA_SCREENSHOT_WIDTH="1180" \
+          FRANCA_SCREENSHOT_HEIGHT="720" \
+          QT_QPA_PLATFORM="xcb" \
+          QT_QPA_PLATFORMTHEME="kde" \
+          QT_QUICK_CONTROLS_STYLE="org.kde.desktop" \
+          LIBGL_ALWAYS_SOFTWARE="1" \
+          timeout 45 xvfb-run -a -s "-screen 0 1280x800x24" \
+            ./bin/franca-ui /tmp/franca-demo/voice-chain.carxp
 
           ls -lh /tmp/franca-shots/
-          cp /tmp/franca-shots/rack-light.png     docs/assets/rack-light.png
-          cp /tmp/franca-shots/rack-dark.png      docs/assets/rack-dark.png
-          cp /tmp/franca-shots/patchbay-light.png docs/assets/patchbay-light.png
-          cp /tmp/franca-shots/patchbay-dark.png  docs/assets/patchbay-dark.png
-          cp /tmp/franca-shots/rack-dark.png      doc/screenshots/rack.png
-          cp /tmp/franca-shots/patchbay-dark.png  doc/screenshots/patchbay.png
+          cp /tmp/franca-shots/rack-dark.png docs/assets/rack-dark.png
+          cwebp -quiet -lossless -z 9 docs/assets/rack-dark.png -o docs/assets/rack-dark.webp
 
       - name: Upload captured screenshots
         uses: actions/upload-artifact@v4
@@ -189,11 +170,9 @@ jobs:
           git config --global --add safe.directory "$PWD"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/assets/rack-light.png docs/assets/rack-dark.png \
-                  docs/assets/patchbay-light.png docs/assets/patchbay-dark.png \
-                  doc/screenshots/rack.png doc/screenshots/patchbay.png
+          git add docs/assets/rack-dark.png docs/assets/rack-dark.webp
           if ! git diff --cached --quiet; then
-            git commit -m "Update Rack and Patchbay screenshots"
+            git commit -m "Update Rack screenshot"
             git push
           else
             echo "No screenshot changes to commit."

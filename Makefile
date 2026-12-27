@@ -22,7 +22,7 @@ else
 MODULEDIR := $(CURDIR)/build/modules/Release
 endif
 
-# see also cmake/CMakeLists.txt, source/common/__init__.py and source/includes/CarlaDefines.h
+# see also source/includes/CarlaDefines.h
 VERSION   := 2.7.1
 
 -include Makefile.user.mk
@@ -320,9 +320,6 @@ else ifeq ($(CPU_I386),true)
 endif
 endif
 
-rest: libs
-	@$(MAKE) -C source/rest
-
 theme: $(THEME_DEPS)
 	@$(MAKE) -C source/theme
 
@@ -543,14 +540,6 @@ ifeq ($(HAVE_YSFXGUI)$(FRONTEND_TYPE),true6)
 	python3 source/tests/test_jsfx_editor.py
 endif
 
-stoat:
-	stoat --recursive ./build/ --suppression ./data/stoat-supression.txt --whitelist ./data/stoat-whitelist.txt --graph-view ./data/stoat-callgraph.png
-
-# 	stoat --recursive ./build/ \
-# 	--suppression ./data/stoat-supression.txt \
-# 	--whitelist   ./data/stoat-whitelist.txt  \
-# 	--graph-view  ./data/stoat-callgraph.png
-
 # ---------------------------------------------------------------------------------------------------------------------
 
 FRANCA_LIBDIR = $(LIBDIR)/franca
@@ -621,22 +610,6 @@ uninstall:
 	rm -rf "$(DESTDIR)$(FRANCA_LIBDIR)" "$(DESTDIR)$(FRANCA_DATADIR)"
 
 # ---------------------------------------------------------------------------------------------------------------------
-
-ifeq ($(MACOS),true)
-ifneq ($(MACOS_OLD),true)
-HAVE_DIST = true
-endif
-endif
-
-ifeq ($(WINDOWS),true)
-HAVE_DIST = true
-endif
-
-ifeq ($(HAVE_DIST),true)
-include Makefile.dist.mk
-else
-dist:
-endif
 
 include Makefile.print.mk
 

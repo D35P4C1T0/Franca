@@ -70,11 +70,20 @@ Controls.ApplicationWindow {
         }
     }
 
+    Timer {
+        id: captureZoomTimer
+        interval: 250
+        repeat: false
+        onTriggered: {
+            ctrl.arrange_patchbay();
+            patchbayView.zoomFit();
+        }
+    }
+
     function capturePreparePatchbay() {
         mainWindow.currentPage = 1;
         ctrl.refresh_patchbay();
-        ctrl.arrange_patchbay();
-        patchbayView.zoomFit();
+        captureZoomTimer.restart();
     }
 
     function captureQuit() {
